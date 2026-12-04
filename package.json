@@ -38,7 +38,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --check src/plugin.mjs && node --check src/api.mjs && node --check src/consistency.mjs && node --check src/discover.mjs && node --check src/read-snapshot.mjs && node --check src/schedule.mjs && node --check src/collect/index.mjs && node --check src/collect/providers.mjs && node --check src/collect/append.mjs && node --check client/client.js && node test/schedule-tests.mjs && node test/consistency-tests.mjs && node test/discover-tests.mjs && node test/read-snapshot-tests.mjs && node test/collect-tests.mjs && node test/peer-range-tests.mjs"
+    "test": "node --check src/plugin.mjs && node --check src/api.mjs && node --check src/consistency.mjs && node --check src/discover.mjs && node --check src/read-snapshot.mjs && node --check src/schedule.mjs && node --check src/collect/index.mjs && node --check src/collect/providers.mjs && node --check src/collect/append.mjs && node --check client/client.js && node test/schedule-tests.mjs && node test/consistency-tests.mjs && node test/discover-tests.mjs && node test/read-snapshot-tests.mjs && node test/collect-tests.mjs && node test/peer-range-tests.mjs && node test/client-tests.mjs"
   },
   "keywords": [
     "product",

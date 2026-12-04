@@ -105,7 +105,7 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
 ## 测试
 
 ```bash
-npm test        # 345 断言:定时 36 / 一致性 75 / 发现 47 / 快照 37 / 采集 93 / 兼容 57
+npm test        # 375 断言:定时 36 / 一致性 75 / 发现 47 / 快照 37 / 采集 93 / 兼容 57 / 客户端 30
 ```
 
 - 测试里**禁止真实网络**:`fetch` 一律注入替身,并按域名白名单反查"没有打到意料外的地址"
