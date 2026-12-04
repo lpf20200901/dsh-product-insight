@@ -2,3 +2,6 @@ node_modules/
 .npm-cache/
 *.tgz
 .DS_Store
+
+# 本地调试脚本
+.dbg-*

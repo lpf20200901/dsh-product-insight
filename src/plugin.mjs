@@ -13,9 +13,10 @@
 import z from '@deepseek-ai/schemastery';
 import { discoverProjects } from './discover.mjs';
 import { buildState, registerRoutes } from './api.mjs';
-import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil } from './schedule.mjs';
+import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp } from './schedule.mjs';
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
+import { hasRemote } from './collect/providers.mjs';
 
 export const name = 'product-insight';
 
@@ -163,10 +164,12 @@ export function apply(ctx, config = {}) {
   /* ---------------------------------------------------------- 每日定时采集 */
   if (!collectEnabled) return;
 
-  const runOnce = async () => {
+  const runOnce = async (names) => {
     status.running = true;
     try {
-      const summary = await runExclusive(() => collectProjects(projectsNow(), { fetchImpl: globalThis.fetch, timeoutMs }));
+      const all = projectsNow();
+      const targets = names && names.length ? all.filter((project) => names.includes(project.name)) : all;
+      const summary = await runExclusive(() => collectProjects(targets, { fetchImpl: globalThis.fetch, timeoutMs }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
       status.lastError = summary.results.every((item) => !item.ok) && summary.results.length ? '全部项目采集失败' : null;
@@ -178,11 +181,32 @@ export function apply(ctx, config = {}) {
     }
   };
 
+  /** 启动补采只针对"确实需要"的项目：已有快照的看是否超期，从没采过的看有没有配远程渠道。 */
+  const gatherCatchUp = async () => {
+    const entries = [];
+    for (const project of projectsNow()) {
+      let lastTs = null;
+      if (project.historyPath) {
+        const history = await readHistory(project.historyPath, { maxBytes: 256 * 1024 });
+        const last = lastSnapshot(history.rows);
+        lastTs = last ? (last.ts ?? last.date) : null;
+      }
+      entries.push({
+        name: project.name,
+        hasHistory: Boolean(project.historyPath),
+        lastTs,
+        hasRemote: hasRemote(project.project),
+      });
+    }
+    return selectCatchUp(entries, new Date(), catchUpHours);
+  };
+
   const armScheduler = () => {
     if (typeof ctx.effect !== 'function') return; // 没有生命周期就没有定时器（测试桩走这条路）
     ctx.effect(() => {
       let disposed = false;
       let handle = null;
+      let pendingNames = null; // 只补采这几个项目（null = 全部）
       const clear = () => {
         if (handle) {
           clearTimeout(handle);
@@ -198,26 +222,21 @@ export function apply(ctx, config = {}) {
       const fire = () => {
         if (disposed) return;
         handle = null;
-        runOnce().then(() => {
+        const names = pendingNames;
+        pendingNames = null;
+        runOnce(names).then(() => {
           if (disposed) return;
           status.nextAt = nextRunAt(at).toISOString();
           arm(delayUntil(nextRunAt(at)) + 1000);
         });
       };
       const bootstrap = async () => {
-        let needCatchUp = false;
-        for (const project of projectsNow()) {
-          if (!project.historyPath) continue;
-          const history = await readHistory(project.historyPath, { maxBytes: 256 * 1024 });
-          const last = lastSnapshot(history.rows);
-          if (!last || shouldCatchUp(last.ts ?? last.date, new Date(), catchUpHours)) {
-            needCatchUp = true;
-            break;
-          }
-        }
+        const names = await gatherCatchUp();
         if (disposed) return;
-        if (needCatchUp) {
-          // 首装 / 停机太久：等宿主启动稳定 5 秒再采，别抢启动期的 CPU 与网络
+        if (names.length) {
+          // 首装 / 停机太久 / 某个项目从没采过：等宿主启动稳定 5 秒再采，别抢启动期的 CPU 与网络
+          pendingNames = names;
+          status.nextAt = new Date(Date.now() + 5000).toISOString();
           arm(5000);
         } else {
           status.nextAt = nextRunAt(at).toISOString();
@@ -226,6 +245,7 @@ export function apply(ctx, config = {}) {
       };
       bootstrap().catch((error) => {
         ctx.logger?.warn?.('product-insight: 启动补采判断失败 %o', error);
+        pendingNames = null;
         arm(5000);
       });
       return () => {

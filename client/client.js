@@ -289,7 +289,7 @@ window.__ModuleLoader__.load({
             h('td', { key: 'd', className: 'pi-num' }, Number.isFinite(row.downloads) ? fmt(row.downloads) : EMPTY),
             h('td', { key: 's' }, h('span', { className: 'pi-verdict ' + toneClass(row.tone) }, [
               h(ToneDot, { key: 'dot', tone: row.tone }),
-              h('span', { key: 'label' }, row.isLatest ? row.label : '历史'),
+              h('span', { key: 'label' }, row.label || (row.isLatest ? '' : '历史')),
             ])),
           ]))),
         ]),

@@ -59,6 +59,27 @@ export function shouldCatchUp(lastTs, now = new Date(), hours = 20) {
   return now.getTime() - last > limit * 3600 * 1000;
 }
 
+/**
+ * 启动时该补采哪些项目（纯函数，供 `bootstrap()` 用）。
+ * `entries` 形如 `{ name, hasHistory, lastTs, hasRemote }`：
+ * - 有过快照：只按 `shouldCatchUp` 判断，没超时就别动它；
+ * - 从没采过：只有配了远程渠道（github/gitee/npm/市场）才值得首采 —— 否则它永远采不到，
+ *   反复触发只会让每次启动都白打一轮网络（2026-12-04 实测到的那次多采就是这么来的）。
+ * 返回需要采集的项目名；空数组 = 不必补采。
+ */
+export function selectCatchUp(entries, now = new Date(), hours = 20) {
+  const names = [];
+  for (const entry of entries ?? []) {
+    if (!entry || typeof entry.name !== 'string' || !entry.name) continue;
+    if (entry.hasHistory) {
+      if (shouldCatchUp(entry.lastTs, now, hours)) names.push(entry.name);
+    } else if (entry.hasRemote) {
+      names.push(entry.name);
+    }
+  }
+  return names;
+}
+
 /** 本地日期 `YYYY-MM-DD`（快照的 `date` 字段与"今天已是哪天"都用它）。 */
 export function localDate(now = new Date()) {
   const year = now.getFullYear();

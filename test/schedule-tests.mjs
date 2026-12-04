@@ -13,6 +13,7 @@ import {
   nextRunAt,
   delayUntil,
   shouldCatchUp,
+  selectCatchUp,
   localDate,
 } from '../src/schedule.mjs';
 
@@ -29,6 +30,12 @@ function check(name, cond, detail = '') {
 }
 function eq(name, actual, expected) {
   check(name, Object.is(actual, expected), `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+/** 数组按内容比：`Object.is` 比的是引用，永远不相等。 */
+function eqList(name, actual, expected) {
+  const a = JSON.stringify(actual);
+  const b = JSON.stringify(expected);
+  check(name, a === b, `期望 ${b}，实际 ${a}`);
 }
 function local(y, m, d, hh = 0, mm = 0, ss = 0) {
   return new Date(y, m - 1, d, hh, mm, ss, 0);
@@ -106,6 +113,71 @@ console.log('shouldCatchUp');
   eq('hours<=0 只按"有没有快照"判', shouldCatchUp(local(2026, 12, 4, 9, 59), now, 0), false);
   eq('hours=NaN 同 hours<=0', shouldCatchUp(null, now, Number.NaN), true);
   eq('自定义 1 小时阈值', shouldCatchUp(local(2026, 12, 4, 8, 0), now, 1), true);
+}
+
+console.log('selectCatchUp');
+{
+  const now = local(2026, 12, 4, 10, 0);
+  const fresh = local(2026, 12, 4, 9, 30);
+  const stale = local(2026, 12, 3, 9, 0);
+  eqList('没有项目 → 空数组', selectCatchUp([], now), []);
+  eqList('undefined → 空数组', selectCatchUp(undefined, now), []);
+  eqList(
+    '刚采过的项目不补采',
+    selectCatchUp([{ name: 'a', hasHistory: true, lastTs: fresh, hasRemote: true }], now),
+    [],
+  );
+  eqList(
+    '超期的项目补采',
+    selectCatchUp([{ name: 'a', hasHistory: true, lastTs: stale, hasRemote: true }], now),
+    ['a'],
+  );
+  eqList(
+    '超期但没配远程渠道 → 也补采（它本来就有快照，说明以前能采）',
+    selectCatchUp([{ name: 'a', hasHistory: true, lastTs: stale, hasRemote: false }], now),
+    ['a'],
+  );
+  eqList(
+    '从没采过且没远程 → 跳过（永远采不到，不该反复触发）',
+    selectCatchUp([{ name: 'a', hasHistory: false, lastTs: null, hasRemote: false }], now),
+    [],
+  );
+  eqList(
+    '从没采过但配了远程 → 首采',
+    selectCatchUp([{ name: 'a', hasHistory: false, lastTs: null, hasRemote: true }], now),
+    ['a'],
+  );
+  eqList(
+    '混合：只返回需要采的，保持原顺序',
+    selectCatchUp(
+      [
+        { name: 'fresh', hasHistory: true, lastTs: fresh, hasRemote: true },
+        { name: 'stale', hasHistory: true, lastTs: stale, hasRemote: true },
+        { name: 'brand-new', hasHistory: false, lastTs: null, hasRemote: true },
+        { name: 'empty', hasHistory: false, lastTs: null, hasRemote: false },
+      ],
+      now,
+    ),
+    ['stale', 'brand-new'],
+  );
+  eqList(
+    '有历史但快照行读不出来（lastTs=null）→ 视为要采',
+    selectCatchUp([{ name: 'a', hasHistory: true, lastTs: null, hasRemote: true }], now),
+    ['a'],
+  );
+  eqList(
+    '非法条目与空名跳过',
+    selectCatchUp(
+      [null, {}, { name: '' }, { name: 'ok', hasHistory: true, lastTs: stale, hasRemote: true }],
+      now,
+    ),
+    ['ok'],
+  );
+  eqList(
+    '自定义阈值生效（0.4 小时阈值 → 25 分钟前也补采）',
+    selectCatchUp([{ name: 'a', hasHistory: true, lastTs: local(2026, 12, 4, 9, 35), hasRemote: true }], now, 0.4),
+    ['a'],
+  );
 }
 
 console.log('localDate');

@@ -1,6 +1,6 @@
 {
   "name": "dsh-product-insight",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "产品洞察：把「我的产品在四个渠道上到底发布了哪一版」变成一眼可见的全屏看板 —— 版本 × 渠道一致性、累计取件趋势、产品流程健康度。只读、零依赖。",
   "repository": {
     "type": "git",
