@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>产品洞察 · dsh-memory-delta</title>
+<style>
+  :root {
+    --bg: #070a12; --bg2: #0d1424;
+    --card: rgba(255,255,255,.035); --card-hi: rgba(255,255,255,.06);
+    --line: rgba(255,255,255,.09); --line-soft: rgba(255,255,255,.05);
+    --fg: #e8eefc; --fg-dim: #9aa8c4; --fg-faint: #64718c;
+    --cy: #6ee7ff; --vi: #a78bfa; --gr: #34d399; --am: #fbbf24; --rd: #f87171;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background:
+      radial-gradient(1200px 700px at 12% -8%, rgba(110,231,255,.10), transparent 60%),
+      radial-gradient(900px 600px at 92% 4%, rgba(167,139,250,.12), transparent 58%),
+      linear-gradient(180deg, var(--bg2), var(--bg) 42%);
+    background-attachment: fixed;
+    color: var(--fg);
+    font: 14px/1.55 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+    min-height: 100vh;
+    padding: 26px 30px 40px;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; }
+  a { color: var(--cy); text-decoration: none; }
+  .num { font-variant-numeric: tabular-nums; font-family: var(--mono); }
+
+  /* ---------- 顶栏 ---------- */
+  header { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 13px; }
+  .logo {
+    width: 40px; height: 40px; border-radius: 12px; flex: 0 0 auto;
+    background: linear-gradient(140deg, rgba(110,231,255,.85), rgba(167,139,250,.85));
+    display: grid; place-items: center; color: #06111f; font-weight: 800; font-size: 19px;
+    box-shadow: 0 8px 26px rgba(110,231,255,.22);
+  }
+  h1 { font-size: 19px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--fg-dim); font-size: 12.5px; margin-top: 3px; }
+  .spacer { flex: 1 1 auto; }
+  .actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--fg);
+    padding: 7px 13px; border-radius: 9px; font-size: 12.5px; cursor: default;
+  }
+  .btn.primary { border-color: rgba(110,231,255,.42); background: rgba(110,231,255,.12); color: #d8f6ff; }
+  .stamp { color: var(--fg-faint); font-size: 12px; }
+
+  .banner {
+    border: 1px dashed rgba(251,191,36,.42); background: rgba(251,191,36,.07);
+    color: #ffe9b8; border-radius: 11px; padding: 9px 13px; font-size: 12.5px; margin-bottom: 16px;
+  }
+  .banner b { color: #ffd479; }
+
+  /* ---------- 卡片 ---------- */
+  .grid { display: grid; gap: 14px; }
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(186px, 1fr)); margin-bottom: 14px; }
+  .cols { grid-template-columns: 1.55fr 1fr; margin-bottom: 14px; }
+  @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
+  .card {
+    background: linear-gradient(160deg, var(--card-hi), var(--card));
+    border: 1px solid var(--line); border-radius: 15px; padding: 15px 17px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.28);
+  }
+  .card h2 { font-size: 13px; margin: 0 0 2px; letter-spacing: .3px; }
+  .card .hint { color: var(--fg-faint); font-size: 11.5px; margin-bottom: 12px; }
+  .kpi .label { color: var(--fg-dim); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .kpi .value { font-size: 30px; font-weight: 700; letter-spacing: -.5px; margin: 7px 0 2px; font-family: var(--mono); }
+  .kpi .delta { font-size: 12px; color: var(--fg-dim); }
+  .up { color: var(--gr); } .flat { color: var(--fg-faint); } .warn { color: var(--am); } .bad { color: var(--rd); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--line); font-size: 11.5px; color: var(--fg-dim); background: rgba(255,255,255,.03);
+  }
+  .chip.ok { color: #b9f8de; border-color: rgba(52,211,153,.4); background: rgba(52,211,153,.1); }
+  .chip.idle { color: #d9e4ff; border-color: rgba(110,231,255,.35); background: rgba(110,231,255,.09); }
+  .chip.risk { color: #ffd9d9; border-color: rgba(248,113,113,.4); background: rgba(248,113,113,.1); }
+  .chip.warn { color: #ffe9b8; border-color: rgba(251,191,36,.4); background: rgba(251,191,36,.1); }
+  .hl { color: var(--fg); font-weight: 600; }
+  ul.plain { margin: 8px 0 0; padding-left: 17px; color: var(--fg-dim); font-size: 12.5px; }
+  ul.plain li { margin: 4px 0; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 5px 0; border-bottom: 1px solid var(--line-soft); }
+  .kv:last-child { border-bottom: 0; }
+  .kv span:first-child { color: var(--fg-dim); }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--fg-faint); margin-top: 8px; }
+  .legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+  footer { color: var(--fg-faint); font-size: 11.5px; margin-top: 16px; line-height: 1.8; }
+  code { font-family: var(--mono); font-size: 11.5px; color: #cfe6ff; background: rgba(110,231,255,.08); padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">◆</div>
+      <div>
+        <h1>产品洞察 <span style="color:var(--fg-faint);font-weight:400;font-size:14px">· Product Insight</span></h1>
+        <div class="sub" id="subline"></div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <div class="actions">
+      <span class="stamp" id="stamp"></span>
+      <button class="btn">切换项目 ▾</button>
+      <button class="btn primary">刷新数据</button>
+    </div>
+  </header>
+
+  <div class="banner">
+    <b>静态样张</b> —— 数据取自 <code>metrics/dsh-memory-delta/history.jsonl</code>（真实快照，未做成插件；这里只验证"大屏长什么样"）。
+    配色 / 布局 / 图表全部是自包含 HTML + 内联 SVG，零第三方依赖。
+  </div>
+
+  <div class="grid kpis" id="kpis"></div>
+
+  <div class="card" style="margin-bottom:14px">
+    <h2>版本时间线 · 每个版本取了多少次</h2>
+    <div class="hint">柱高按累计取件数（对数刻度）；柱下四个点 = 该版本在四条渠道上的状态</div>
+    <div id="timeline"></div>
+    <div class="legend" id="timeline-legend"></div>
+  </div>
+
+  <div class="grid cols">
+    <div class="card">
+      <h2>核心指标趋势</h2>
+      <div class="hint">累计取件（面积）与每日新增（柱）；快照来自 <code>metrics/&lt;项目&gt;/history.jsonl</code></div>
+      <div id="trend"></div>
+    </div>
+    <div class="card">
+      <h2>流程健康度</h2>
+      <div class="hint">阶段、闸门缺什么、文档齐备度、还没清的欠账</div>
+      <div id="flow"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>同类对照 · 我们在 211 个记忆插件里的位置</h2>
+    <div class="hint">横轴为 GitHub star（对数刻度）；数据为 2026-10-15 抽样，仅代表量级</div>
+    <div id="peers"></div>
+  </div>
+
+  <footer>
+    数据来源：本机 <code>metrics/</code> 快照（由 GitHub / Gitee / npm 的<b>公开计数</b>与仓库自身文件聚合）+ 插件清单仓库的条目文件。<br>
+    隐私：<b>不联网上报任何数据</b>，采集结果只写在本机 <code>metrics/</code> 目录里；看板可离线打开。<br>
+    样张版本：2026-10-16 · 由 dsh-product-insight（未发布）的静态样张渲染。
+  </footer>
+</div>
+
+<script>
+const DATA = {
+  project: { slug: "dsh-memory-delta", title: "dsh-memory-delta", kind: "DSH 跨会话记忆插件", repo: "lpf20200901/dsh-memory-delta" },
+  flow: {
+    stage: "idle", current: null, lastReleased: "v1.3.4",
+    stages: ["propose", "design", "build", "verify", "release", "retro"],
+    stageLabels: { propose: "提案", design: "设计", build: "开发", verify: "验收", release: "发布", retro: "复盘" },
+    gateMissing: ["用户明确：当前未启动任何新版本（2026-10-15）", "releases/v1.3.5/01-变更说明.md 是流程样例，不是待执行计划"],
+    docs: { vision: true, backlog: true, decisions: true, tasks: true, retro: true, change01: false, design02: false, verify03: false, release04: false },
+    debts: [
+      "市场条目 PR #7417 待维护者合并 —— 装到的仍是 v1.3.3",
+      "推荐目录 PR #957 待维护者合并",
+      "npm token d04776 待浏览器吊销 + 2FA 恢复码待存档",
+      "指标采集目前靠外部脚本 + 计划任务（插件化后内置）"
+    ]
+  },
+  versions: [
+    { tag: "v1.0.0", published: "2026-09-18", downloads: 170, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.1.0", published: "2026-09-20", downloads: 1528, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.2.0", published: "2026-09-28", downloads: 0, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.3.0", published: "2026-09-29", downloads: 0, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.3.1", published: "2026-09-30", downloads: 2, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.3.2", published: "2026-10-01", downloads: 0, github: true, gitee: true, npm: false, market: false },
+    { tag: "v1.3.3", published: "2026-10-01", downloads: 431, github: true, gitee: true, npm: false, market: true },
+    { tag: "v1.3.4", published: "2026-10-15", downloads: 1, github: true, gitee: true, npm: true, market: false }
+  ],
+  history: [
+    { date: "2026-10-15", ts: "2026-10-15T08:48:11Z", total: 2094, stars: 0, forks: 0, issues: 0, npmWeek: 0, marketPin: "v1.3.3" },
+    { date: "2026-10-16", ts: "2026-10-16T02:03:20Z", total: 2132, stars: 0, forks: 0, issues: 0, npmWeek: 0, marketPin: "v1.3.3" }
+  ],
+  peers: [
+    { name: "vectorize-io/hindsight", stars: 49841, ours: false },
+    { name: "volcengine/OpenViking", stars: 39961, ours: false },
+    { name: "agentscope-ai/ReMe", stars: 3598, ours: false },
+    { name: "zilliztech/memsearch", stars: 2747, ours: false },
+    { name: "omdsh-dev/dsh-mnemon", stars: 544, ours: false },
+    { name: "slow-stack/mneme", stars: 150, ours: false },
+    { name: "PerryLink/dsh-memento", stars: 136, ours: false },
+    { name: "Max-Null/dsh-memory", stars: 5, ours: false },
+    { name: "plastic-labs/dsh-honcho", stars: 4, ours: false },
+    { name: "TodayJin/dsh-trilogy", stars: 2, ours: false },
+    { name: "SodaMem", stars: 2, ours: false },
+    { name: "NoxTyrannus/dsh-cipher", stars: 1, ours: false },
+    { name: "tr1v3r/dsh-ltm", stars: 1, ours: false },
+    { name: "meyaomiao/dsh-graphmemory", stars: 0, ours: false },
+    { name: "lpf20200901/dsh-memory-delta", stars: 0, ours: true }
+  ],
+  peerNote: "清单仓库 4671 条条目里 category=memory 共 211 条；上表是其中 15 个代表。"
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const nf = (n) => (n == null ? "—" : Number(n).toLocaleString("en-US"));
+
+/* ---------- 顶栏 ---------- */
+(function header() {
+  const last = DATA.history[DATA.history.length - 1];
+  $("subline").innerHTML = esc(DATA.project.title) + " · " + esc(DATA.project.kind) +
+    ' · <span class="chip idle">空闲</span> <span class="chip">最近发布 ' + esc(DATA.flow.lastReleased) + "</span>";
+  $("stamp").textContent = "数据截至 " + last.date + "（快照 " + DATA.history.length + " 个）";
+})();
+
+/* ---------- KPI ---------- */
+(function kpis() {
+  const n = DATA.history.length;
+  const last = DATA.history[n - 1];
+  const prev = n > 1 ? DATA.history[n - 2] : null;
+  const delta = prev ? last.total - prev.total : null;
+  const newest = DATA.versions[DATA.versions.length - 1];
+  const npmWeek = last.npmWeek;
+  const cards = [
+    { label: "累计取件", value: nf(last.total), delta: delta == null ? "首个快照" : (delta > 0 ? '<span class="up">+' + nf(delta) + "</span> / 日" : '<span class="flat">+0 / 日</span>') },
+    { label: "最新版取件（" + newest.tag + "）", value: nf(newest.downloads), delta: '<span class="flat">市场条目尚未指向它</span>' },
+    { label: "GitHub ★", value: nf(last.stars), delta: '<span class="flat">' + nf(last.forks) + " fork · " + nf(last.issues) + " issue</span>" },
+    { label: "npm 周下载", value: nf(npmWeek), delta: '<span class="flat">发布第 2 天，统计窗口未开</span>' },
+    { label: "流程阶段", value: "空闲", delta: '<span class="flat">未启动新版本 · 闸门缺 2 项</span>' }
+  ];
+  $("kpis").innerHTML = cards.map((c) =>
+    '<div class="card kpi"><div class="label">' + esc(c.label) + '</div><div class="value">' + c.value +
+    '</div><div class="delta">' + c.delta + "</div></div>").join("");
+})();
+
+/* ---------- 版本时间线 ---------- */
+(function timeline() {
+  const W = 1320, H = 260, padL = 44, padR = 18, padT = 18, padB = 58;
+  const vs = DATA.versions;
+  const max = Math.max.apply(null, vs.map((v) => v.downloads).concat([10]));
+  const lmax = Math.log10(max + 1);
+  const slot = (W - padL - padR) / vs.length;
+  const bw = Math.min(56, slot * 0.52);
+  const yOf = (d) => padT + (H - padT - padB) * (1 - Math.log10(d + 1) / lmax);
+  const grid = [0, 1, 10, 100, 1000].filter((g) => Math.log10(g + 1) <= lmax + 0.001)
+    .map((g) => {
+      const y = yOf(g);
+      return '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="rgba(255,255,255,.07)"/>' +
+        '<text x="' + (padL - 8) + '" y="' + (y + 3.5) + '" fill="#64718c" font-size="10" text-anchor="end">' + nf(g) + "</text>";
+    }).join("");
+  const bars = vs.map((v, i) => {
+    const x = padL + slot * i + (slot - bw) / 2;
+    const y = yOf(v.downloads);
+    const h = Math.max(1.5, H - padB - y);
+    const hit = v.downloads >= 100;
+    const fill = hit ? "url(#gHot)" : "rgba(154,168,196,.42)";
+    const chans = [["GitHub", v.github], ["Gitee", v.gitee], ["npm", v.npm], ["市场", v.market]].map((c, k) =>
+      '<circle cx="' + (x + bw / 2 + (k - 1.5) * 11) + '" cy="' + (H - padB + 22) + '" r="3.6" fill="' +
+      (c[1] ? (k === 3 ? "#a78bfa" : "#34d399") : "rgba(255,255,255,.16)") + '"><title>' + c[0] + (c[1] ? " 已发布" : " 未发布") + "</title></circle>").join("");
+    return '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + h + '" rx="5" fill="' + fill + '"><title>' +
+      v.tag + " 累计 " + nf(v.downloads) + " 次（" + v.published + "）</title></rect>" +
+      '<text x="' + (x + bw / 2) + '" y="' + (y - 7) + '" fill="' + (hit ? "#cfe6ff" : "#64718c") +
+      '" font-size="10.5" text-anchor="middle">' + (v.downloads ? nf(v.downloads) : "0") + "</text>" +
+      '<text x="' + (x + bw / 2) + '" y="' + (H - padB + 44) + '" fill="#9aa8c4" font-size="11" text-anchor="middle">' + v.tag + "</text>" +
+      chans;
+  }).join("");
+  $("timeline").innerHTML =
+    '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="各版本累计取件">' +
+    '<defs><linearGradient id="gHot" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#6ee7ff" stop-opacity=".95"/><stop offset="1" stop-color="#3f8cff" stop-opacity=".35"/>' +
+    "</linearGradient></defs>" + grid + bars + "</svg>";
+  $("timeline-legend").innerHTML =
+    '<span><i style="background:#6ee7ff"></i>被市场/目录取过（≥100 次）</span>' +
+    '<span><i style="background:rgba(154,168,196,.42)"></i>从未被取过</span>' +
+    '<span><i style="background:#a78bfa"></i>市场条目当前指向</span>' +
+    '<span>柱下四个点 = GitHub · Gitee · npm · 市场条目（亮的表示该版本已到达该渠道）</span>' +
+    '<span>合计：' + nf(vs.reduce((a, v) => a + v.downloads, 0)) + " 次</span>";
+})();
+
+/* ---------- 趋势 ---------- */
+(function trend() {
+  const W = 760, H = 250, padL = 46, padR = 22, padT = 20, padB = 46;
+  const hs = DATA.history;
+  const max = Math.max.apply(null, hs.map((h) => h.total));
+  const min = Math.min.apply(null, hs.map((h) => h.total)) * 0.985;
+  const xOf = (i) => hs.length === 1 ? W / 2 : padL + (W - padL - padR) * (i / (hs.length - 1));
+  const yOf = (v) => padT + (H - padT - padB) * (1 - (v - min) / Math.max(1, max - min));
+  const line = hs.map((h, i) => (i ? "L" : "M") + xOf(i) + " " + yOf(h.total)).join(" ");
+  const area = line + " L" + xOf(hs.length - 1) + " " + (H - padB) + " L" + xOf(0) + " " + (H - padB) + " Z";
+  const dots = hs.map((h, i) =>
+    '<circle cx="' + xOf(i) + '" cy="' + yOf(h.total) + '" r="5" fill="#0b1120" stroke="#6ee7ff" stroke-width="2.4"><title>' +
+    h.date + " 累计 " + nf(h.total) + "</title></circle>" +
+    '<text x="' + xOf(i) + '" y="' + (yOf(h.total) - 13) + '" fill="#cfe6ff" font-size="11.5" text-anchor="middle">' + nf(h.total) + "</text>" +
+    '<text x="' + xOf(i) + '" y="' + (H - padB + 20) + '" fill="#9aa8c4" font-size="11" text-anchor="middle">' + h.date.slice(5) + "</text>").join("");
+  const deltas = hs.slice(1).map((h, i) => ({ from: hs[i].date, to: h.date, d: h.total - hs[i].total }));
+  $("trend").innerHTML =
+    '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="累计取件趋势">' +
+    '<defs><linearGradient id="gArea" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#6ee7ff" stop-opacity=".38"/><stop offset="1" stop-color="#6ee7ff" stop-opacity="0"/></linearGradient></defs>' +
+    '<path d="' + area + '" fill="url(#gArea)"/><path d="' + line + '" fill="none" stroke="#6ee7ff" stroke-width="2.4" stroke-linejoin="round"/>' +
+    dots + "</svg>" +
+    '<div class="kv"><span>首个快照</span><span class="num">' + hs[0].date + " · " + nf(hs[0].total) + "</span></div>" +
+    deltas.map((d) => '<div class="kv"><span>' + d.from.slice(5) + " → " + d.to.slice(5) + " 新增</span><span class='num up'>+" + nf(d.d) + "</span></div>").join("") +
+    '<div class="kv"><span>取件集中在哪</span><span class="num">v1.1.0 ' + nf(DATA.versions[1].downloads) + " · v1.3.3 " + nf(DATA.versions[6].downloads) + "</span></div>" +
+    '<div class="kv"><span>对照：dsh-better-sidebar npm 周下载</span><span class="num">57,614</span></div>';
+})();
+
+/* ---------- 流程健康度 ---------- */
+(function flow() {
+  const f = DATA.flow;
+  const stageRow = f.stages.map((s) => {
+    const active = s === f.stage;
+    const done = ["release", "retro"].indexOf(s) >= 0 && f.lastReleased;
+    const bg = active ? "rgba(110,231,255,.16)" : done ? "rgba(52,211,153,.12)" : "rgba(255,255,255,.04)";
+    const bd = active ? "rgba(110,231,255,.5)" : done ? "rgba(52,211,153,.35)" : "rgba(255,255,255,.1)";
+    const col = active ? "#d8f6ff" : done ? "#b9f8de" : "#9aa8c4";
+    return '<span style="display:inline-block;padding:4px 10px;border-radius:8px;border:1px solid ' + bd + ";background:" + bg + ";color:" + col + ';font-size:12px;margin:0 6px 6px 0">' +
+      f.stageLabels[s] + (active ? " ●当前" : done ? " ✓" : "") + "</span>";
+  }).join("");
+  const docItems = [["vision.md", f.docs.vision], ["backlog.md", f.docs.backlog], ["DECISIONS.md", f.docs.decisions],
+    ["tasks.md", f.docs.tasks], ["05-复盘.md", f.docs.retro], ["01-变更说明.md", f.docs.change01],
+    ["02-设计与决策.md", f.docs.design02], ["03-测试与验收.md", f.docs.verify03], ["04-发布记录.md", f.docs.release04]];
+  const docs = docItems.map((d) =>
+    '<span class="chip ' + (d[1] ? "ok" : "") + '" style="margin:0 6px 6px 0"><span class="dot" style="background:' +
+    (d[1] ? "#34d399" : "rgba(255,255,255,.2)") + '"></span>' + esc(d[0]) + "</span>").join("");
+  $("flow").innerHTML =
+    '<div style="margin-bottom:10px">' + stageRow + "</div>" +
+    '<div style="color:var(--fg-dim);font-size:12.5px;margin:10px 0 4px">闸门：<span class="chip warn">propose 未通过</span> 缺 ' + f.gateMissing.length + " 项</div>" +
+    "<ul class='plain'>" + f.gateMissing.map((m) => "<li>" + esc(m) + "</li>").join("") + "</ul>" +
+    '<div style="color:var(--fg-dim);font-size:12.5px;margin:12px 0 4px">文档齐备度</div><div>' + docs + "</div>" +
+    '<div style="color:var(--fg-dim);font-size:12.5px;margin:12px 0 4px">欠账</div>' +
+    "<ul class='plain'>" + f.debts.map((d) => "<li>" + esc(d) + "</li>").join("") + "</ul>";
+})();
+
+/* ---------- 同类对照 ---------- */
+(function peers() {
+  const W = 1320, rowH = 22, padL = 250, padR = 70, padT = 8;
+  const H = padT + DATA.peers.length * rowH + 34;
+  const maxLog = Math.log10(Math.max.apply(null, DATA.peers.map((p) => p.stars)) + 1);
+  const wOf = (s) => (W - padL - padR) * (Math.log10(s + 1) / maxLog);
+  const rows = DATA.peers.map((p, i) => {
+    const y = padT + i * rowH;
+    const w = Math.max(1.6, wOf(p.stars));
+    const col = p.ours ? "#6ee7ff" : "rgba(167,139,250,.55)";
+    return '<text x="' + (padL - 12) + '" y="' + (y + 13) + '" fill="' + (p.ours ? "#d8f6ff" : "#9aa8c4") + '" font-size="11.5" text-anchor="end">' + esc(p.name) + "</text>" +
+      '<rect x="' + padL + '" y="' + y + '" width="' + w + '" height="13" rx="4" fill="' + col + '"><title>' + esc(p.name) + " · " + nf(p.stars) + " star</title></rect>" +
+      '<text x="' + (padL + w + 8) + '" y="' + (y + 12) + '" fill="' + (p.ours ? "#6ee7ff" : "#64718c") + '" font-size="11">' + nf(p.stars) + "</text>";
+  }).join("");
+  const ticks = [0, 100, 1000, 10000].filter((t) => Math.log10(t + 1) <= maxLog).map((t) => {
+    const x = padL + wOf(t);
+    return '<line x1="' + x + '" x2="' + x + '" y1="' + padT + '" y2="' + (H - 26) + '" stroke="rgba(255,255,255,.06)"/>' +
+      '<text x="' + x + '" y="' + (H - 12) + '" fill="#64718c" font-size="10.5" text-anchor="middle">' + nf(t) + "</text>";
+  }).join("");
+  $("peers").innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="同类对照">' + ticks + rows + "</svg>" +
+    '<div class="legend"><span>' + esc(DATA.peerNote) + '</span><span style="color:var(--cy)">■ 我们</span></div>';
+})();
+</script>
+</body>
+</html>

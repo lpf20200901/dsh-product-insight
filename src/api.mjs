@@ -1,0 +1,232 @@
+/**
+ * 宿主路由 + 视图模型。
+ *
+ * 数据来源只有文件与内存里的采集状态，**不在这里发任何网络请求**
+ * （联网只发生在 `collect/`，由定时器或「立即采集」触发）。
+ *
+ * 路由出口顺序与 `dsh-product-flow` / `dsh-memory-delta` 保持一致：
+ * 来源不合 → 403；非 POST → 405；body 不是 JSON → 400；body 过大 → 413；其余 → 200；
+ * 任何意外 → 500（永远回一条可读 JSON，不给断连接）。
+ */
+
+import path from 'node:path';
+import { discoverProjects, STAGE_LABELS } from './discover.mjs';
+import { readHistory, latestPerDate, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
+import { evaluateChannels, displayVersion } from './consistency.mjs';
+
+export const STATE_PATH = '/dsh-product-insight/state';
+export const REFRESH_PATH = '/dsh-product-insight/refresh';
+
+function sumDownloads(row) {
+  const downloads = downloadsOf(row);
+  const values = Object.values(downloads);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) : null;
+}
+
+function trendOf(rows, limit) {
+  const points = rows.slice(-limit).map((row) => ({
+    date: row.date,
+    total: sumDownloads(row),
+    stars: Number.isFinite(row.github?.stars) ? row.github.stars : null,
+    npm: Number.isFinite(row.npm?.lastWeek) ? row.npm.lastWeek : null,
+  }));
+  return points.map((point, index) => ({
+    ...point,
+    delta: index > 0 && Number.isFinite(point.total) && Number.isFinite(points[index - 1].total)
+      ? point.total - points[index - 1].total
+      : null,
+  }));
+}
+
+function channelsOf(project, rows) {
+  const last = lastSnapshot(rows);
+  const localVersions = project.docs?.releases?.map((item) => item.version) ?? [];
+  const marketConfigured = Boolean(project.project?.marketUrl || project.project?.github || last?.market?.entryUrl);
+  if (!last) return evaluateChannels({ localVersions, current: project.current, marketConfigured, marketPin: null });
+  const npm = last.npm ?? null;
+  return evaluateChannels({
+    githubTags: Object.keys(last.releases ?? {}),
+    giteeTags: Object.keys(last.giteeReleases ?? {}),
+    npmVersions: Array.isArray(npm?.versions) && npm.versions.length ? npm.versions : npm?.version ? [npm.version] : [],
+    npmVersion: npm?.version ?? null,
+    marketPin: last.market?.pin ?? null,
+    marketConfigured,
+    localVersions,
+    current: project.current,
+    downloads: downloadsOf(last),
+  });
+}
+
+async function projectState(project, options) {
+  const history = project.historyPath
+    ? await readHistory(project.historyPath)
+    : { ok: false, rows: [], error: '没有 metrics 目录', truncated: false, size: 0 };
+  const rows = latestPerDate(history.rows);
+  const channels = channelsOf(project, rows);
+  const last = lastSnapshot(rows);
+  const previous = rows.length > 1 ? rows[rows.length - 2] : null;
+  const total = last ? sumDownloads(last) : null;
+  const totalPrev = previous ? sumDownloads(previous) : null;
+
+  return {
+    name: project.name,
+    title: project.title,
+    workspace: project.workspace,
+    stage: project.stage,
+    stageLabel: project.stageLabel,
+    current: project.current,
+    updatedAt: project.updatedAt,
+    openGates: project.openGates,
+    docs: project.docs,
+    flow: { ok: project.flowOk, error: project.flowError, hasProject: Boolean(project.project) },
+    history: {
+      ok: history.ok && rows.length > 0,
+      error: history.ok ? null : history.error,
+      rows: rows.length,
+      truncated: history.truncated,
+      lastDate: last?.date ?? null,
+      lastTs: last?.ts ?? null,
+      errors: Array.isArray(last?.errors) ? last.errors : [],
+    },
+    kpi: {
+      totalDownloads: total,
+      totalDelta: Number.isFinite(total) && Number.isFinite(totalPrev) ? total - totalPrev : null,
+      latestVersion: channels.latestRow?.displayTag ?? (project.current ? displayVersion(String(project.current).replace(/^v/, '')) : null),
+      latestStatus: channels.latestRow
+        ? { tone: channels.latestRow.tone, label: channels.latestRow.label, note: channels.latestRow.note }
+        : null,
+      stars: Number.isFinite(last?.github?.stars) ? last.github.stars : null,
+      npmLastWeek: Number.isFinite(last?.npm?.lastWeek) ? last.npm.lastWeek : null,
+      firstDate: rows[0]?.date ?? null,
+    },
+    channels: {
+      rows: channels.rows,
+      latest: channels.latest,
+      market: channels.market,
+      counts: channels.counts,
+      current: channels.current,
+    },
+    trend: trendOf(rows, options.trendLimit),
+  };
+}
+
+/**
+ * @param {{workspaces:string[], metricsDir?:string, flowFile?:string, collect?:object,
+ *          now?:Date, trendLimit?:number}} options
+ */
+export async function buildState(options = {}) {
+  const now = options.now instanceof Date ? options.now : new Date();
+  const projects = discoverProjects({
+    workspaces: options.workspaces ?? [],
+    metricsDir: options.metricsDir,
+    flowFile: options.flowFile,
+  });
+  const states = [];
+  for (const project of projects) {
+    try {
+      states.push(await projectState(project, { trendLimit: options.trendLimit ?? 60 }));
+    } catch (error) {
+      states.push({
+        name: project.name,
+        title: project.title,
+        error: `聚合失败：${error?.message ?? String(error)}`,
+      });
+    }
+  }
+  return {
+    ok: true,
+    generatedAt: now.toISOString(),
+    workspaces: options.workspaces ?? [],
+    collect: options.collect ?? null,
+    projectsRoot: options.workspaces?.[0] ?? null,
+    projects: states,
+  };
+}
+
+/* ------------------------------------------------------------------ 路由 */
+
+function writeJson(res, status, payload) {
+  const text = JSON.stringify(payload);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(text),
+    'cache-control': 'no-store',
+  });
+  res.end(text);
+}
+
+/** 只认本机回环来源（面板与宿主在同一台机器上）。 */
+export function isLoopbackRequest(req) {
+  const address = req?.socket?.remoteAddress;
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+async function readJsonBody(req, res, limitBytes = 64 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limitBytes) {
+      writeJson(res, 413, { ok: false, error: '请求体过大' });
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (!text) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    writeJson(res, 400, { ok: false, error: '请求体不是 JSON' });
+    return null;
+  }
+}
+
+function guarded(handler) {
+  return {
+    kind: 'exact',
+    path: handler.path,
+    async handler(req, res) {
+      try {
+        if (!isLoopbackRequest(req)) return writeJson(res, 403, { ok: false, error: '只允许本机访问' });
+        if (req.method !== 'POST') return writeJson(res, 405, { ok: false, error: '只支持 POST' });
+        const body = await readJsonBody(req, res);
+        if (body === null) return;
+        const payload = await handler.run(body);
+        writeJson(res, 200, payload);
+      } catch (error) {
+        writeJson(res, 500, { ok: false, error: `内部错误：${error?.message ?? String(error)}` });
+      }
+    },
+  };
+}
+
+export function createStateRoute(stateOf) {
+  return guarded({ path: STATE_PATH, run: async (body) => stateOf(body) });
+}
+
+export function createRefreshRoute(refresh) {
+  return guarded({
+    path: REFRESH_PATH,
+    run: async (body) => {
+      const projectIds = Array.isArray(body?.projectIds) ? body.projectIds.filter((id) => typeof id === 'string') : null;
+      return refresh(projectIds);
+    },
+  });
+}
+
+/** 注册两条路由；`effect` 负责把 disposer 挂到插件生命周期上。 */
+export function registerRoutes(webServer, handlers, effect) {
+  if (!webServer || typeof webServer.register !== 'function') return [];
+  const routes = [
+    createStateRoute(handlers.state),
+    createRefreshRoute(handlers.refresh),
+  ];
+  return routes.map((route, index) => {
+    const dispose = typeof effect === 'function'
+      ? effect(() => webServer.register(route), `dsh-product-insight: ${route.path} route`)
+      : webServer.register(route);
+    return { route, index, dispose };
+  });
+}

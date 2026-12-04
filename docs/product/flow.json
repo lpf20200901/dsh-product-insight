@@ -1,0 +1,44 @@
+{
+  "schema": "product-flow/v0",
+  "project": "dsh-product-insight",
+  "current": "v0.1.0",
+  "stage": "verify",
+  "stages": [
+    "propose",
+    "design",
+    "build",
+    "verify",
+    "release",
+    "retro"
+  ],
+  "gates": {
+    "propose": {
+      "passed": true,
+      "missing": []
+    },
+    "design": {
+      "passed": true,
+      "missing": []
+    },
+    "build": {
+      "passed": true,
+      "missing": []
+    },
+    "verify": {
+      "passed": false,
+      "missing": [
+        "真机装进 profile 并重启：侧栏图标与全屏页能打开",
+        "定时器实测：首装 5 秒内采一次、次日 09:00 一次、漏采 >20h 补采",
+        "用户看过 01-变更说明 与 02-设计与决策 的定稿"
+      ]
+    }
+  },
+  "history": [
+    {
+      "version": "v0.1.0",
+      "stage": "build",
+      "note": "12 个文件落盘；6 套测试 345 断言全绿；真实工作区冒烟通过"
+    }
+  ],
+  "updatedAt": "2026-12-04"
+}

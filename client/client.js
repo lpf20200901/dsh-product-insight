@@ -1,0 +1,491 @@
+/* eslint-disable */
+/**
+ * dsh-product-insight 的**客户端半边**：侧栏一个图标 + 一个 `main` 全屏页。
+ *
+ * ⚠️ 手写、零构建的 client bundle（不是普通 ES 模块）：
+ *   · 浏览器当 `classic script` 直接执行 → **不能有 `import` / `export`**；
+ *   · 顶部 `window.__ModuleLoader__.load({ id, factory })` 向宿主注册自己；
+ *   · factory 里的 `require` 走宿主冻结模块表（react / react-dom）；
+ *   · id 必须是**包名**，否则页签静默不出现。
+ *
+ * 两个 seat 共用一个 id（`dsh-product-insight`）：`sidebar.panellist` 给图标，
+ * `main` 给 keyed 全屏页：点图标进入、离开时卸载 —— 所以数据在模块作用域缓存 60 秒，
+ * 来回切换不重复打路由。绝不 iframe 宿主 HTML（dsh-doc practices 明确禁止）。
+ *
+ * 数据来自 `POST /dsh-product-insight/state`；「立即采集」只在有失败项时出现。
+ */
+
+window.__ModuleLoader__.load({
+  id: 'dsh-product-insight',
+  factory: (require) => {
+    var module = { exports: {} };
+    var exports = module.exports;
+
+    const React = require('react');
+    const h = React.createElement;
+    const { useState, useEffect, useCallback, useMemo } = React;
+    require('react-dom');
+
+    const PLUGIN_ID = 'dsh-product-insight';
+    const STATE_URL = '/dsh-product-insight/state';
+    const REFRESH_URL = '/dsh-product-insight/refresh';
+    const STYLE_ID = 'dsh-product-insight/page.css';
+    const NS = 'dsh-product-insight';
+
+    /* ------------------------------------------------------------------ 样式 */
+    // 颜色优先吃 DSH 主题 token（`--dsw-alias-*`），取不到才回落到样张的暗色赛博配色。
+    // 注意：这个数组里**不许出现反引号**（模板字符串提前闭合的老坑）。
+    const CSS = [
+      '.pi-root{--pi-bg:var(--dsw-alias-bg-base,#070a12);--pi-panel:var(--dsw-alias-bg-layer-1,#0d1220);--pi-panel2:var(--dsw-alias-bg-layer-2,#121a2b);--pi-border:var(--dsw-alias-border-l2,rgba(120,150,200,.18));--pi-text:var(--dsw-alias-label-primary,#e6edf7);--pi-muted:var(--dsw-alias-label-secondary,#8ea0bd);--pi-cyan:#6ee7ff;--pi-violet:#a78bfa;--pi-green:#34d399;--pi-amber:#fbbf24;--pi-red:#f87171;background:var(--pi-bg);color:var(--pi-text);height:100%;min-height:0;overflow-y:auto;box-sizing:border-box;font-size:13px;line-height:1.55}',
+      '.pi-root::-webkit-scrollbar{width:10px}.pi-root::-webkit-scrollbar-thumb{background:rgba(128,150,190,.3);border-radius:5px}',
+      '.pi-wrap{max-width:1180px;margin:0 auto;padding:26px clamp(18px,4vw,40px) 48px;box-sizing:border-box}',
+      '.pi-head{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:22px}',
+      '.pi-title{font-size:22px;font-weight:600;letter-spacing:.5px;margin:0}',
+      '.pi-sub{color:var(--pi-muted);font-size:12px}',
+      '.pi-head-actions{margin-left:auto;display:flex;gap:8px;align-items:center}',
+      '.pi-btn{border:1px solid var(--pi-border);background:var(--pi-panel);color:var(--pi-text);border-radius:8px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}',
+      '.pi-btn:hover{border-color:var(--pi-cyan)}.pi-btn[disabled]{opacity:.45;cursor:default}',
+      '.pi-project{background:var(--pi-panel);border:1px solid var(--pi-border);border-radius:14px;margin-bottom:18px;overflow:hidden}',
+      '.pi-project-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--pi-border)}',
+      '.pi-project-name{font-weight:600;font-size:15px}',
+      '.pi-chip{border:1px solid var(--pi-border);border-radius:999px;padding:1px 9px;font-size:11px;color:var(--pi-muted);white-space:nowrap}',
+      '.pi-chip-stage{color:var(--pi-cyan);border-color:rgba(110,231,255,.35);background:rgba(110,231,255,.08)}',
+      '.pi-chip-dev{color:var(--pi-violet);border-color:rgba(167,139,250,.35);background:rgba(167,139,250,.08)}',
+      '.pi-spacer{flex:1}',
+      '.pi-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:16px 18px 6px}',
+      '@media (max-width:880px){.pi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+      '.pi-kpi{background:var(--pi-panel2);border:1px solid var(--pi-border);border-radius:10px;padding:10px 12px;min-width:0}',
+      '.pi-kpi-label{color:var(--pi-muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.pi-kpi-value{font-size:21px;font-weight:600;font-variant-numeric:tabular-nums;margin-top:2px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}',
+      '.pi-kpi-note{font-size:11px;color:var(--pi-muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.pi-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:currentColor}',
+      '.pi-tone-green{color:var(--pi-green)}.pi-tone-amber{color:var(--pi-amber)}.pi-tone-red{color:var(--pi-red)}.pi-tone-gray{color:var(--pi-muted)}',
+      '.pi-section{padding:16px 18px;border-top:1px solid var(--pi-border)}',
+      '.pi-section-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}',
+      '.pi-section-title{font-weight:600;font-size:13px}',
+      '.pi-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}',
+      '.pi-table th{color:var(--pi-muted);font-weight:500;text-align:left;padding:5px 8px;border-bottom:1px solid var(--pi-border);white-space:nowrap}',
+      '.pi-table td{padding:5px 8px;border-bottom:1px solid rgba(120,150,200,.1);white-space:nowrap}',
+      '.pi-table tr.pi-latest td{background:rgba(110,231,255,.05)}',
+      '.pi-tag{font-family:var(--ds-font-family-code,ui-monospace,Menlo,monospace);font-size:12px}',
+      '.pi-num{text-align:right}',
+      '.pi-verdict{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}',
+      '.pi-note{color:var(--pi-muted);font-size:11px;padding-left:2px;white-space:normal}',
+      '.pi-empty{border:1px dashed var(--pi-border);border-radius:10px;padding:16px;color:var(--pi-muted);font-size:12px}',
+      '.pi-err{border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.08);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px}',
+      '.pi-warn{border:1px solid rgba(251,191,36,.3);background:rgba(251,191,36,.07);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px}',
+      '.pi-chart{width:100%;height:168px;display:block;overflow:visible}',
+      '.pi-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px;padding:16px 18px}',
+      '@media (max-width:900px){.pi-grid{grid-template-columns:minmax(0,1fr)}}',
+      '.pi-flow-line{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}',
+      '.pi-gate{margin:3px 0;color:var(--pi-amber)}.pi-gate-item{padding-left:12px;color:var(--pi-muted)}',
+      '.pi-list{margin:2px 0;padding-left:16px;color:var(--pi-muted)}',
+      '.pi-docs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}',
+      '.pi-doc{border:1px solid var(--pi-border);border-radius:5px;padding:0 6px;font-size:11px;color:var(--pi-muted)}',
+      '.pi-doc-on{color:var(--pi-green);border-color:rgba(52,211,153,.4)}',
+      '.pi-foot{padding:10px 18px;border-top:1px solid var(--pi-border);color:var(--pi-muted);font-size:11px}',
+      '.pi-mono{font-family:var(--ds-font-family-code,ui-monospace,Menlo,monospace)}',
+      '.pi-loading{padding:60px 20px;text-align:center;color:var(--pi-muted)}',
+      '.pi-tiny{font-size:11px;color:var(--pi-muted)}',
+    ].join('\n');
+
+    let styleInjected = false;
+    function ensureStyles() {
+      if (styleInjected) return;
+      styleInjected = true;
+      try {
+        if (typeof document === 'undefined') return;
+        if (document.querySelector('style[data-plugin-css=' + JSON.stringify(STYLE_ID) + ']') !== null) return;
+        const tag = document.createElement('style');
+        tag.dataset.plugin = PLUGIN_ID;
+        tag.dataset.pluginCss = STYLE_ID;
+        tag.textContent = CSS;
+        document.head.appendChild(tag);
+      } catch (error) {
+        /* 样式失败不该拖垮面板 */
+      }
+    }
+
+    /* ------------------------------------------------------------------ 图标 */
+    function InsightIcon({ size = 18 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      }, [
+        h('path', { key: 'a', d: 'M4 19V5', opacity: 0.55 }),
+        h('path', { key: 'b', d: 'M4 19h16', opacity: 0.55 }),
+        h('path', { key: 'c', d: 'M7.5 15.5v-3' }),
+        h('path', { key: 'd', d: 'M12 15.5V8' }),
+        h('path', { key: 'e', d: 'M16.5 15.5v-5.5' }),
+        h('circle', { key: 'f', cx: 16.5, cy: 7, r: 1.6, fill: 'currentColor', stroke: 'none' }),
+      ]);
+    }
+
+    /* ------------------------------------------------------------------ 工具 */
+    const EMPTY = '—';
+    function fmt(value) {
+      if (!Number.isFinite(value)) return EMPTY;
+      return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    }
+    function fmtDelta(value, suffix) {
+      if (!Number.isFinite(value)) return null;
+      const sign = value > 0 ? '+' : '';
+      return sign + fmt(value) + (suffix ?? '');
+    }
+    function toneClass(tone) {
+      return 'pi-tone-' + (tone === 'green' || tone === 'amber' || tone === 'red' ? tone : 'gray');
+    }
+    /** 本机时间 HH:MM；无效返回 null（面板上不显示"Invalid Date"）。 */
+    function clockOf(iso) {
+      if (!iso) return null;
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return null;
+      return date.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    function dayOf(iso) {
+      if (!iso) return null;
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return null;
+      return date.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+    }
+
+    /* -------------------------------------------------------------- 数据获取 */
+    const cache = { at: 0, data: null };
+    const CACHE_MS = 60000;
+
+    function useInsightData() {
+      const [state, setState] = useState(cache.data);
+      const [error, setError] = useState(null);
+      const [loading, setLoading] = useState(!cache.data);
+      const [busy, setBusy] = useState(false);
+
+      const load = useCallback(async (force) => {
+        if (!force && cache.data && Date.now() - cache.at < CACHE_MS) {
+          setState(cache.data);
+          setLoading(false);
+          return;
+        }
+        setLoading(true);
+        try {
+          const response = await fetch(STATE_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const data = await response.json();
+          if (!data || !data.ok) throw new Error((data && data.error) || '宿主返回失败');
+          cache.at = Date.now();
+          cache.data = data;
+          setState(data);
+          setError(null);
+        } catch (err) {
+          setError(String((err && err.message) || err));
+        } finally {
+          setLoading(false);
+        }
+      }, []);
+
+      useEffect(() => {
+        load(false);
+      }, [load]);
+
+      const refresh = useCallback(async () => {
+        setBusy(true);
+        try {
+          await fetch(REFRESH_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          });
+          await load(true);
+        } catch (err) {
+          setError(String((err && err.message) || err));
+        } finally {
+          setBusy(false);
+        }
+      }, [load]);
+
+      return { state, error, loading, busy, reload: () => load(true), refresh };
+    }
+
+    /* ------------------------------------------------------------------ 图表 */
+    function AreaChart({ points }) {
+      const series = (points || []).filter((point) => Number.isFinite(point.total));
+      if (series.length < 2) {
+        return h('div', { className: 'pi-empty' }, '数据不足两天，暂时画不出趋势。采集会每天自动跑一次。');
+      }
+      const W = 760;
+      const H = 150;
+      const pad = 6;
+      const max = Math.max(...series.map((p) => p.total));
+      const min = Math.min(...series.map((p) => p.total));
+      const span = max - min || 1;
+      const x = (index) => pad + (index / (series.length - 1)) * (W - pad * 2);
+      const y = (value) => H - pad - ((value - min) / span) * (H - pad * 2 - 14);
+      const line = series.map((p, i) => (i === 0 ? 'M' : 'L') + x(i).toFixed(1) + ' ' + y(p.total).toFixed(1)).join(' ');
+      const area = line + ' L ' + x(series.length - 1).toFixed(1) + ' ' + (H - pad) + ' L ' + x(0).toFixed(1) + ' ' + (H - pad) + ' Z';
+      const last = series[series.length - 1];
+      const first = series[0];
+      const totalDelta = Number.isFinite(last.total) && Number.isFinite(first.total) ? last.total - first.total : null;
+
+      return h('div', null, [
+        h('svg', {
+          key: 'svg', className: 'pi-chart', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none',
+        }, [
+          h('path', { key: 'area', d: area, fill: 'rgba(110,231,255,.12)', stroke: 'none' }),
+          h('path', { key: 'line', d: line, fill: 'none', stroke: 'var(--pi-cyan)', strokeWidth: 2, strokeLinejoin: 'round' }),
+          h('circle', { key: 'dot', cx: x(series.length - 1), cy: y(last.total), r: 4, fill: 'var(--pi-cyan)' }),
+        ]),
+        h('div', { key: 'scale', className: 'pi-tiny', style: { display: 'flex', justifyContent: 'space-between', marginTop: 4 } }, [
+          h('span', { key: 'first' }, first.date + ' · ' + fmt(first.total)),
+          h('span', { key: 'delta' }, (totalDelta == null ? '' : '期间 ' + fmtDelta(totalDelta) + ' · ') + '最新 ' + fmt(last.total)),
+          h('span', { key: 'last' }, last.date),
+        ]),
+      ]);
+    }
+
+    /* ------------------------------------------------------------------ 组件 */
+    function ToneDot({ tone, title }) {
+      return h('span', { className: 'pi-dot ' + toneClass(tone), title: title || '' });
+    }
+
+    function KpiCard({ label, value, note, tone, extra }) {
+      return h('div', { className: 'pi-kpi' }, [
+        h('div', { key: 'l', className: 'pi-kpi-label' }, label),
+        h('div', { key: 'v', className: 'pi-kpi-value' }, [
+          h('span', { key: 'value' }, value),
+          tone ? h(ToneDot, { key: 'dot', tone, title: note }) : null,
+          extra ? h('span', { key: 'extra', className: 'pi-tiny', style: { color: 'var(--pi-muted)' } }, extra) : null,
+        ]),
+        note ? h('div', { key: 'n', className: 'pi-kpi-note', title: note }, note) : null,
+      ]);
+    }
+
+    function ChannelTable({ project }) {
+      const rows = project.channels && Array.isArray(project.channels.rows) ? project.channels.rows : [];
+      if (!rows.length) {
+        return h('div', { className: 'pi-empty' }, '还没有任何发布记录：等第一次采集完成，或先给项目建 metrics 快照。');
+      }
+      const visible = rows.slice(0, 8);
+      return h('div', null, [
+        h('table', { key: 't', className: 'pi-table' }, [
+          h('thead', { key: 'h' }, h('tr', null, [
+            h('th', { key: 'v' }, '版本'),
+            h('th', { key: 'g' }, 'GitHub'),
+            h('th', { key: 'e' }, 'Gitee'),
+            h('th', { key: 'n' }, 'npm'),
+            h('th', { key: 'm' }, '市场'),
+            h('th', { key: 'd', className: 'pi-num' }, '累计取件'),
+            h('th', { key: 's' }, '判定'),
+          ])),
+          h('tbody', { key: 'b' }, visible.map((row) => h('tr', { key: row.tag, className: row.isLatest ? 'pi-latest' : '' }, [
+            h('td', { key: 'v', className: 'pi-tag' }, row.displayTag),
+            h('td', { key: 'g' }, row.channels.github ? '✓' : '–'),
+            h('td', { key: 'e' }, row.channels.gitee ? '✓' : '–'),
+            h('td', { key: 'n' }, row.channels.npm ? '✓' : '–'),
+            h('td', { key: 'm' }, row.channels.market ? '钉' : '–'),
+            h('td', { key: 'd', className: 'pi-num' }, Number.isFinite(row.downloads) ? fmt(row.downloads) : EMPTY),
+            h('td', { key: 's' }, h('span', { className: 'pi-verdict ' + toneClass(row.tone) }, [
+              h(ToneDot, { key: 'dot', tone: row.tone }),
+              h('span', { key: 'label' }, row.isLatest ? row.label : '历史'),
+            ])),
+          ]))),
+        ]),
+        h('div', { key: 'note', className: 'pi-tiny', style: { marginTop: 6 } },
+          '“取件” = HTTP 下载次数（GitHub Release 资产 / Gitee 附件），不是用户数：镜像、爬虫、重装都会计数。'),
+        project.channels && project.channels.rows && project.channels.rows.length > 8
+          ? h('div', { key: 'more', className: 'pi-tiny', style: { marginTop: 4 } }, '只列最近 8 个版本，共 ' + rows.length + ' 个。')
+          : null,
+      ]);
+    }
+
+    function FlowHealth({ project }) {
+      const gates = Array.isArray(project.openGates) ? project.openGates : [];
+      const docs = project.docs;
+      return h('div', null, [
+        h('div', { key: 'stage', className: 'pi-flow-line' }, [
+          h('span', { key: 's', className: 'pi-chip pi-chip-stage' }, project.stageLabel || '未知'),
+          project.current ? h('span', { key: 'c', className: 'pi-chip' }, '当前 ' + project.current) : null,
+          project.docs && project.docs.currentRelease ? h('span', { key: 'd', className: 'pi-chip' }, '文档 ' + docs.complete.have + '/' + docs.complete.total) : null,
+        ]),
+        project.flow && project.flow.ok === false
+          ? h('div', { key: 'noflow', className: 'pi-tiny' }, '未接入产品流程（' + (project.flow.error || '没有 flow.json') + '）')
+          : null,
+        gates.length
+          ? h('div', { key: 'gates' }, gates.map((gate) => h('div', { key: gate.name, className: 'pi-gate' }, [
+              h('div', { key: 'n' }, '闸门 ' + gate.name + ' 未通过'),
+              ...(gate.missing || []).map((item, index) => h('div', { key: 'm' + index, className: 'pi-gate-item' }, '· ' + item)),
+            ])))
+          : h('div', { key: 'ok', className: 'pi-tiny' }, '闸门全过，没有欠账。'),
+        docs && docs.releases && docs.releases.length
+          ? h('div', { key: 'releases' }, [
+              h('div', { key: 'l', className: 'pi-tiny', style: { marginTop: 8 } }, '各版本文档'),
+              h('div', { key: 'r', className: 'pi-docs' }, docs.releases.slice(0, 6).map((release) => h('span', {
+                key: release.version,
+                className: 'pi-chip' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
+              }, release.version))),
+            ])
+          : null,
+      ]);
+    }
+
+    function ProjectCard({ project, collect, t }) {
+      const kpi = project.kpi || {};
+      const latest = kpi.latestStatus;
+      const stale = project.history && project.history.lastTs ? clockOf(project.history.lastTs) : null;
+      const historyErrors = project.history && Array.isArray(project.history.errors) ? project.history.errors : [];
+      const noMetrics = !project.history || project.history.rows === 0;
+
+      return h('section', { className: 'pi-project' }, [
+        h('header', { key: 'head', className: 'pi-project-head' }, [
+          h('div', { key: 'name', className: 'pi-project-name' }, project.title || project.name),
+          project.stage ? h('span', { key: 'stage', className: 'pi-chip pi-chip-stage' }, project.stageLabel) : null,
+          project.current ? h('span', { key: 'cur', className: 'pi-chip pi-chip-dev' }, project.current) : null,
+          h('div', { key: 'sp', className: 'pi-spacer' }),
+          h('span', { key: 'at', className: 'pi-tiny' }, stale ? '数据截至 ' + stale : '还没有采集过'),
+        ]),
+        noMetrics
+          ? h('div', { key: 'empty', className: 'pi-section' }, h('div', { className: 'pi-empty' },
+              '这个项目还没有指标快照：在 ' + (project.name) + '/metrics 里建一个 project.json（写 github / gitee / npm / marketUrl），下一次采集就会开始记录。'))
+          : h('div', { key: 'kpis', className: 'pi-kpis' }, [
+              h(KpiCard, {
+                key: 'total', label: '累计取件', value: fmt(kpi.totalDownloads),
+                note: Number.isFinite(kpi.totalDelta) ? '较上次 ' + fmtDelta(kpi.totalDelta) : '首次采集',
+              }),
+              h(KpiCard, {
+                key: 'latest', label: '最新版本', value: kpi.latestVersion || EMPTY,
+                tone: latest ? latest.tone : undefined,
+                note: latest ? latest.label + (latest.note ? '：' + latest.note : '') : '还没有发布记录',
+              }),
+              h(KpiCard, { key: 'stars', label: 'GitHub ★', value: fmt(kpi.stars), note: 'star 代表兴趣，不代表使用' }),
+              h(KpiCard, { key: 'npm', label: 'npm 周下载', value: fmt(kpi.npmLastWeek), note: 'npm 是可选渠道' }),
+            ]),
+        noMetrics
+          ? null
+          : h('div', { key: 'matrix', className: 'pi-section' }, [
+              h('div', { key: 'h', className: 'pi-section-head' }, [
+                h('div', { key: 't', className: 'pi-section-title' }, '版本 × 渠道'),
+                h('div', { key: 's', className: 'pi-tiny' }, '四渠道（GitHub / Gitee / npm / 市场）是否指向同一版；矩阵只认最近一次快照。'),
+              ]),
+              h(ChannelTable, { key: 'table', project }),
+              historyErrors.length
+                ? h('div', { key: 'errs', className: 'pi-tiny', style: { marginTop: 6, color: 'var(--pi-amber)' } }, '最近一次采集有失败项：' + historyErrors.join('；'))
+                : null,
+            ]),
+        noMetrics
+          ? null
+          : h('div', { key: 'grid', className: 'pi-grid' }, [
+              h('div', { key: 'trend' }, [
+                h('div', { key: 'h', className: 'pi-section-title', style: { marginBottom: 6 } }, '累计取件趋势'),
+                h(AreaChart, { key: 'chart', points: project.trend || [] }),
+              ]),
+              h('div', { key: 'flow' }, [
+                h('div', { key: 'h', className: 'pi-section-title', style: { marginBottom: 6 } }, '流程健康度'),
+                h(FlowHealth, { key: 'fh', project }),
+              ]),
+            ]),
+        h('footer', { key: 'foot', className: 'pi-foot' },
+          '指标只在本机：采集写 ' + (project.name) + '/metrics/history.jsonl，面板不联网、不上报' + (collect && collect.at ? '；每天 ' + collect.at + ' 自动采一次' : '')),
+      ]);
+    }
+
+    function PageInner(props) {
+      const t = props && typeof props.t === 'function' ? props.t : (key) => key;
+      const { state, error, loading, busy, reload, refresh } = useInsightData();
+      ensureStyles();
+
+      const projects = state && Array.isArray(state.projects) ? state.projects : [];
+      const needRefresh = error || (state && state.collect && state.collect.lastError);
+      const failedAny = projects.some((project) => project.history && project.history.errors && project.history.errors.length);
+
+      return h('div', { className: 'pi-root' }, h('div', { className: 'pi-wrap' }, [
+        h('header', { key: 'head', className: 'pi-head' }, [
+          h('div', { key: 'titles' }, [
+            h('h1', { key: 't', className: 'pi-title' }, t('title')),
+            h('div', { key: 's', className: 'pi-sub' }, t('subtitle')),
+          ]),
+          h('div', { key: 'actions', className: 'pi-head-actions' }, [
+            state && state.collect && state.collect.running ? h('span', { key: 'run', className: 'pi-tiny' }, '正在采集…') : null,
+            state ? h('span', { key: 'gen', className: 'pi-tiny' }, '快照 ' + (clockOf(state.generatedAt) || '') +
+              (state.collect && state.collect.nextAt ? ' · 下次 ' + (state.collect.nextAt ? clockOf(state.collect.nextAt) : '') : '')) : null,
+            needRefresh || failedAny
+              ? h('button', { key: 'refresh', className: 'pi-btn', disabled: busy, onClick: refresh }, busy ? '采集中…' : '立即采集')
+              : null,
+            h('button', { key: 'reload', className: 'pi-btn', disabled: loading, onClick: reload }, loading ? '加载中…' : '刷新视图'),
+          ]),
+        ]),
+        error ? h('div', { key: 'err', className: 'pi-err' }, '读取本地视图失败：' + error + '（点「刷新视图」重试；已缓存的数据仍在）') : null,
+        state && state.collect && state.collect.lastError
+          ? h('div', { key: 'lerr', className: 'pi-warn' }, '上次自动采集失败：' + state.collect.lastError)
+          : null,
+        !state && loading ? h('div', { key: 'load', className: 'pi-loading' }, '正在读本机的产品指标…') : null,
+        state && !projects.length
+          ? h('div', { key: 'none', className: 'pi-empty' }, [
+              h('div', { key: 'a' }, t('emptyTitle')),
+              h('div', { key: 'b', className: 'pi-tiny', style: { marginTop: 6 } }, t('emptyBody')),
+            ])
+          : null,
+        ...projects.map((project) => h(ProjectCard, { key: project.name, project, collect: state && state.collect, t })),
+        state && state.collect && state.collect.at
+          ? h('div', { key: 'foot', className: 'pi-tiny', style: { marginTop: 4 } },
+              '采集锚点 ' + state.collect.at + '（本地时间）；停机超过 20 小时会在启动后补采一次。')
+          : null,
+      ]));
+    }
+
+    /* ------------------------------------------------------------------ 注册 */
+    const DICT = {
+      zh: {
+        title: '产品洞察',
+        subtitle: '版本 × 渠道一致性 · 累计取件趋势 · 产品流程健康度（只读本机文件）',
+        emptyTitle: '还没有可看的项目',
+        emptyBody: '在某个工作区里建 metrics/<项目>/history.jsonl 或 <项目>/docs/product/flow.json，再点刷新。',
+      },
+      en: {
+        title: 'Product Insight',
+        subtitle: 'Release channels in sync · downloads trend · product-flow health (local files only)',
+        emptyTitle: 'No project to show yet',
+        emptyBody: 'Create metrics/<project>/history.jsonl or <project>/docs/product/flow.json in a workspace, then refresh.',
+      },
+    };
+
+    function apply(ctx) {
+      if (!ctx) return;
+      try {
+        if (typeof ctx.locale === 'object' && typeof ctx.locale.register === 'function') {
+          ctx.effect(() => ctx.locale.register(NS, DICT), 'dsh-product-insight: dictionaries');
+        }
+      } catch (error) {
+        /* 字典失败不拖垮页面（页面自带中文兜底） */
+      }
+      const t = (() => {
+        try {
+          return typeof ctx.locale?.bind === 'function' ? ctx.locale.bind(NS) : (key) => key;
+        } catch (error) {
+          return (key) => key;
+        }
+      })();
+
+      const Page = (props) => h(PageInner, props);
+      const slot = (name, register) => {
+        if (!ctx.slots || typeof ctx.slots.inject !== 'function') return;
+        ctx.slots.inject(name, register);
+      };
+
+      slot('main', () => ctx.slots.register({ name: 'main', key: PLUGIN_ID, locale: NS }, Page));
+      slot('sidebar.panellist', () => ctx.slots.register(
+        { name: 'sidebar.panellist', id: PLUGIN_ID, order: 21, label: () => t('title'), locale: NS },
+        (props) => h(InsightIcon, { size: typeof props?.size === 'number' ? props.size : undefined }),
+      ));
+    }
+
+    module.exports = {
+      name: PLUGIN_ID,
+      inject: ['slots', 'locale'],
+      apply,
+    };
+    return module.exports;
+  },
+});

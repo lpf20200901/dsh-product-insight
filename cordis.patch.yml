@@ -1,0 +1,18 @@
+# dsh-product-insight bundle patch：把本插件插进一个 dsh profile 的 loader 栈。
+#
+# ⚠️ 必须写在 `- insert:` 下面 —— 裸条目只会被当成"改已有 id"而静默忽略。
+# 行 id 与 name 都用**包名** dsh-product-insight（浏览器模块身份也是它，见 client/client.js）。
+#
+# workspaces 留空 = 用宿主已注册的工作区列表；想固定成"只看某个目录"再在这里写死，
+# 例如 workspaces: ['D:/idea2023/ai']。
+- insert:
+    - id: dsh-product-insight
+      name: dsh-product-insight
+      config:
+        workspaces: []
+        metricsDir: 'metrics'
+        flowFile: 'docs/product/flow.json'
+        collect:
+          enabled: true
+          at: '09:00'
+          catchUpHours: 20
