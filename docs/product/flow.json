@@ -49,6 +49,11 @@
       "version": "v0.1.0",
       "stage": "release",
       "note": "2026-12-06 推送 GitHub/Gitee 两个远端（main 0e01afb + tag v0.1.0 指向同一提交），两个平台 Release 已建（GitHub 附件 55,235 字节 state=uploaded）；市场条目 PR 由清单仓库 compare 链接提交；npm 首发待人在浏览器发布"
+    },
+    {
+      "version": "v0.1.0",
+      "stage": "release",
+      "note": "四渠道齐了：npm dsh-product-insight@0.1.0 已发布（22 文件、shasum bd47afbf）、市场 PR #21337 已开、两平台 Release 已建；Trusted Publisher 待用户配置（之后 Release 自动发）"
     }
   ],
   "updatedAt": "2026-12-06"
