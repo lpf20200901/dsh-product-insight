@@ -48,4 +48,9 @@ jobs:
 
       - name: Publish to npm
         if: steps.check.outputs.already == 'false'
-        run: npm publish --access public --provenance
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          # 预发布版本（0.1.1-rc.1 之类）打 next 标签，别抢 latest
+          if [[ "$VERSION" == *-* ]]; then TAG=next; else TAG=latest; fi
+          echo "publishing $VERSION with dist-tag $TAG"
+          npm publish --access public --provenance --tag "$TAG"
