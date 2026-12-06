@@ -14,6 +14,7 @@ import {
   delayUntil,
   shouldCatchUp,
   selectCatchUp,
+  waitForProjects,
   localDate,
 } from '../src/schedule.mjs';
 
@@ -178,6 +179,26 @@ console.log('selectCatchUp');
     selectCatchUp([{ name: 'a', hasHistory: true, lastTs: local(2026, 12, 4, 9, 35), hasRemote: true }], now, 0.4),
     ['a'],
   );
+}
+
+console.log('waitForProjects');
+{
+  const fakeSleep = () => Promise.resolve();
+  let calls = 0;
+  const first = await waitForProjects(() => { calls += 1; return calls >= 3 ? ['a'] : []; }, { tries: 5, intervalMs: 1, sleep: fakeSleep });
+  eqList('等第 3 次才拿到项目 → 返回项目', first, ['a']);
+  eq('重试到有项目就停（调了 3 次）', calls, 3);
+
+  let sleeps = 0;
+  const empty = await waitForProjects(() => [], { tries: 4, intervalMs: 1, sleep: () => { sleeps += 1; return Promise.resolve(); } });
+  eqList('一直拿不到 → 返回空数组', empty, []);
+  eq('重试用尽：sleep 次数 = tries - 1', sleeps, 3);
+
+  const immediate = await waitForProjects(() => ['x'], { tries: 9, sleep: fakeSleep });
+  eqList('一次就有 → 不睡', immediate, ['x']);
+
+  const nothing = await waitForProjects(() => null, { tries: 2, sleep: fakeSleep });
+  eqList('getProjects 返回 null 也不抛', nothing, []);
 }
 
 console.log('localDate');

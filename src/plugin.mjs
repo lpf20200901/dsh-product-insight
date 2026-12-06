@@ -13,7 +13,7 @@
 import z from '@deepseek-ai/schemastery';
 import { discoverProjects } from './discover.mjs';
 import { buildState, registerRoutes } from './api.mjs';
-import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp } from './schedule.mjs';
+import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitForProjects } from './schedule.mjs';
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
 import { hasRemote } from './collect/providers.mjs';
@@ -167,12 +167,19 @@ export function apply(ctx, config = {}) {
   const runOnce = async (names) => {
     status.running = true;
     try {
-      const all = projectsNow();
+      // 宿主刚启动时注册表可能还没就绪 —— 直接数会数到 0 个项目、静默跳过整轮采集。
+      const all = await waitForProjects(() => projectsNow(), { tries: 3, intervalMs: 1000 });
       const targets = names && names.length ? all.filter((project) => names.includes(project.name)) : all;
+      if (targets.length === 0) {
+        status.lastError = '没有发现任何项目（工作区注册表可能还没就绪）';
+        ctx.logger?.warn?.('product-insight: 本轮没有可采集的项目');
+      }
       const summary = await runExclusive(() => collectProjects(targets, { fetchImpl: globalThis.fetch, timeoutMs }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
-      status.lastError = summary.results.every((item) => !item.ok) && summary.results.length ? '全部项目采集失败' : null;
+      if (summary.results.length) {
+        status.lastError = summary.results.every((item) => !item.ok) ? '全部项目采集失败' : null;
+      }
     } catch (error) {
       status.lastError = error?.message ?? String(error);
       ctx.logger?.warn?.('product-insight: 定时采集失败 %o', error);
@@ -182,9 +189,9 @@ export function apply(ctx, config = {}) {
   };
 
   /** 启动补采只针对"确实需要"的项目：已有快照的看是否超期，从没采过的看有没有配远程渠道。 */
-  const gatherCatchUp = async () => {
+  const gatherCatchUp = async (projects) => {
     const entries = [];
-    for (const project of projectsNow()) {
+    for (const project of projects) {
       let lastTs = null;
       if (project.historyPath) {
         const history = await readHistory(project.historyPath, { maxBytes: 256 * 1024 });
@@ -231,17 +238,22 @@ export function apply(ctx, config = {}) {
         });
       };
       const bootstrap = async () => {
-        const names = await gatherCatchUp();
+        // 先把锚点排上，别让"等注册表"把今天的定时采集也拖过去
+        status.nextAt = nextRunAt(at).toISOString();
+        arm(delayUntil(nextRunAt(at)) + 1000);
+        // 等工作区注册表就绪：启动那一刻它常是空的（实测 2026-12-06 08:36 因此少采一天）
+        const projects = await waitForProjects(() => projectsNow(), { tries: 30, intervalMs: 1000 });
         if (disposed) return;
-        if (names.length) {
-          // 首装 / 停机太久 / 某个项目从没采过：等宿主启动稳定 5 秒再采，别抢启动期的 CPU 与网络
-          pendingNames = names;
-          status.nextAt = new Date(Date.now() + 5000).toISOString();
-          arm(5000);
-        } else {
-          status.nextAt = nextRunAt(at).toISOString();
-          arm(delayUntil(nextRunAt(at)) + 1000);
-        }
+        const names = await gatherCatchUp(projects);
+        if (disposed) return;
+        if (!names.length) return;
+        // 锚点刚刚采过（启动落在锚点前后几秒）就别再补一遍
+        const lastRun = status.lastRunAt ? Date.parse(status.lastRunAt) : 0;
+        if (Number.isFinite(lastRun) && Date.now() - lastRun < 120000) return;
+        // 首装 / 停机太久 / 某个项目从没采过：等宿主启动稳定 5 秒再采，别抢启动期的 CPU 与网络
+        pendingNames = names;
+        status.nextAt = new Date(Date.now() + 5000).toISOString();
+        arm(5000);
       };
       bootstrap().catch((error) => {
         ctx.logger?.warn?.('product-insight: 启动补采判断失败 %o', error);

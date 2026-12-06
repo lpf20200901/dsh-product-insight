@@ -27,8 +27,7 @@
     "verify": {
       "passed": false,
       "missing": [
-        "重启后复查：矩阵判定列 v1.3.5 应显示「本地开发中」（已改 client.js，宿主缓存旧 bundle，等重启）",
-        "定时器实测：次日 09:00 自动采一次（现快照 12-04 17:01，nextAt 12-05 09:00）；漏采 >20h 补采尚未遇到",
+        "补采实测：2026-12-06 08:36 启动时没补采（根因：workspaceRegistry 启动瞬间为空 → 数到 0 个项目；已加 waitForProjects 有界重试），待下次停机 >20h 后重启验证",
         "用户看过 01-变更说明 与 02-设计与决策 的定稿"
       ]
     }
@@ -43,7 +42,12 @@
       "version": "v0.1.0",
       "stage": "verify",
       "note": "已装进官方 desktop profile，侧栏入口与全屏页真机打开通过；宿主 /refresh 真采集成功（memory-delta 零错误、市场钉 v1.3.4；product-flow 的 npm.downloads 与市场条目 404 符合预期；insight 全 404 不写快照）"
+    },
+    {
+      "version": "v0.1.0",
+      "stage": "verify",
+      "note": "2026-12-06 09:00 定时采集真机实测通过：lastRunAt 09:00:01，落盘 09:00:04（memory-delta）/ 09:00:08（product-flow），nextAt 12-07 09:00；12-05 因 DSH 未运行漏采一天（进程 12-06 08:36 才启动），补采逻辑已修（waitForProjects）待真机复验"
     }
   ],
-  "updatedAt": "2026-12-04"
+  "updatedAt": "2026-12-06"
 }

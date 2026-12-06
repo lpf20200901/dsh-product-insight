@@ -80,6 +80,26 @@ export function selectCatchUp(entries, now = new Date(), hours = 20) {
   return names;
 }
 
+/**
+ * 等工作区注册表就绪再数项目。
+ * 宿主刚启动时 `workspaceRegistry.list()` 常常还是空的（2026-12-06 实测：08:36 启动、
+ * 08:36 的 bootstrap 一个项目都数不到 → 补采没发生，数据断了一天），所以这里做**有界重试**，
+ * 而不是拿到空数组就信。返回最后一次的结果。
+ */
+export async function waitForProjects(
+  getProjects,
+  { tries = 30, intervalMs = 1000, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
+  const attempts = Number.isFinite(Number(tries)) && Number(tries) > 0 ? Math.floor(Number(tries)) : 1;
+  let projects = [];
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    projects = (await getProjects()) ?? [];
+    if (Array.isArray(projects) && projects.length > 0) return projects;
+    if (attempt + 1 < attempts) await sleep(intervalMs);
+  }
+  return Array.isArray(projects) ? projects : [];
+}
+
 /** 本地日期 `YYYY-MM-DD`（快照的 `date` 字段与"今天已是哪天"都用它）。 */
 export function localDate(now = new Date()) {
   const year = now.getFullYear();
