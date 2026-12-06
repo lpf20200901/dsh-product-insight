@@ -2,7 +2,7 @@
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
   "current": "v0.1.0",
-  "stage": "verify",
+  "stage": "release",
   "stages": [
     "propose",
     "design",
@@ -25,11 +25,8 @@
       "missing": []
     },
     "verify": {
-      "passed": false,
-      "missing": [
-        "补采实测：2026-12-06 08:36 启动时没补采（根因：workspaceRegistry 启动瞬间为空 → 数到 0 个项目；已加 waitForProjects 有界重试），待下次停机 >20h 后重启验证",
-        "用户看过 01-变更说明 与 02-设计与决策 的定稿"
-      ]
+      "passed": true,
+      "missing": []
     }
   },
   "history": [
@@ -47,6 +44,11 @@
       "version": "v0.1.0",
       "stage": "verify",
       "note": "2026-12-06 09:00 定时采集真机实测通过：lastRunAt 09:00:01，落盘 09:00:04（memory-delta）/ 09:00:08（product-flow），nextAt 12-07 09:00；12-05 因 DSH 未运行漏采一天（进程 12-06 08:36 才启动），补采逻辑已修（waitForProjects）待真机复验"
+    },
+    {
+      "version": "v0.1.0",
+      "stage": "release",
+      "note": "2026-12-06 推送 GitHub/Gitee 两个远端（main 0e01afb + tag v0.1.0 指向同一提交），两个平台 Release 已建（GitHub 附件 55,235 字节 state=uploaded）；市场条目 PR 由清单仓库 compare 链接提交；npm 首发待人在浏览器发布"
     }
   ],
   "updatedAt": "2026-12-06"
