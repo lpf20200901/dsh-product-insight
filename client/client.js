@@ -420,6 +420,15 @@ window.__ModuleLoader__.load({
         state && state.collect && state.collect.lastError
           ? h('div', { key: 'lerr', className: 'pi-warn' }, '上次自动采集失败：' + state.collect.lastError)
           : null,
+        state && state.collect && Array.isArray(state.collect.lastResults)
+          ? (() => {
+              const bad = state.collect.lastResults.filter((item) => item && item.ok !== true && item.skipped !== true);
+              if (!bad.length) return null;
+              const detail = bad.slice(0, 3).map((item) => item.name + (item.errors && item.errors.length ? '（' + item.errors[0] + '）' : '')).join('；');
+              return h('div', { key: 'lres', className: 'pi-warn' },
+                '上次采集 ' + bad.length + ' 个项目没成功：' + detail + (bad.length > 3 ? ' 等' : ''));
+            })()
+          : null,
         !state && loading ? h('div', { key: 'load', className: 'pi-loading' }, '正在读本机的产品指标…') : null,
         state && !projects.length
           ? h('div', { key: 'none', className: 'pi-empty' }, [
