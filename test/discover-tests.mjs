@@ -54,6 +54,12 @@ function writeJson(rel, value) {
 // ① 只有指标快照
 writeFile('metrics/only-metrics/history.jsonl', `${JSON.stringify({ ts: '2026-12-04T01:00:00.000Z', date: '2026-12-04' })}\n`);
 
+// ①b 只配了 project.json、一次都没采成过（2026-12-07 实测的那种"首采前"项目）
+writeJson('metrics/first-run/project.json', {
+  title: '还没采过的项目',
+  github: 'someone/first-run',
+});
+
 // ② 两路都有 + project.json 给标题 + gates 有未通过项
 writeJson('alpha/docs/product/flow.json', {
   schema: 'product-flow/v0',
@@ -126,10 +132,18 @@ try {
   console.log('discoverProjects');
   const projects = discoverProjects({ workspaces: [ws] });
   const names = projects.map((project) => project.name);
-  check('发现 alpha / beta / broken / only-metrics', ['alpha', 'beta', 'broken', 'only-metrics'].every((name) => names.includes(name)), names.join(','));
+  check('发现 alpha / beta / broken / only-metrics / first-run', ['alpha', 'beta', 'broken', 'only-metrics', 'first-run'].every((name) => names.includes(name)), names.join(','));
   check('没有 history.jsonl 的空目录不算项目', !names.includes('empty-dir'), names.join(','));
   eq('结果按标题排序', JSON.stringify(projects.map((project) => project.title)),
-    JSON.stringify(['beta', 'broken', 'only-metrics', '阿尔法插件']));
+    JSON.stringify(['beta', 'broken', 'only-metrics', '还没采过的项目', '阿尔法插件']));
+
+  const firstRun = projects.find((project) => project.name === 'first-run');
+  console.log('首采前项目（只有 project.json）');
+  eq('first-run 被发现了', Boolean(firstRun), true);
+  eq('first-run 有 metricsPath', firstRun.metricsPath !== null, true);
+  eq('first-run 有 historyPath（否则采集成功后也不落盘）',
+    firstRun.historyPath, path.join(ws, 'metrics/first-run/history.jsonl'));
+  eq('first-run 没有 flowPath', firstRun.flowPath, null);
 
   const alpha = projects.find((project) => project.name === 'alpha');
   console.log('两路合并');

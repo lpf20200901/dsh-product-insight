@@ -150,13 +150,22 @@ export function discoverProjects(options = {}) {
     if (typeof rawWorkspace !== 'string' || !rawWorkspace.trim()) continue;
     const workspace = path.resolve(rawWorkspace.trim());
 
-    // ① 有指标快照的项目
+    // ① 有指标快照、或至少配了 project.json（还没采到第一行）的项目
     const metricsRoot = path.join(workspace, metricsName);
     for (const name of listDirs(metricsRoot)) {
       const metricsPath = path.join(metricsRoot, name);
-      if (!exists(path.join(metricsPath, 'history.jsonl'))) continue;
-      if (!found.has(name)) found.set(name, { name, workspace, metricsPath, flowPath: null, projectPath: null });
-      else found.get(name).metricsPath = metricsPath;
+      const hasHistory = exists(path.join(metricsPath, 'history.jsonl'));
+      const hasConfig = exists(path.join(metricsPath, 'project.json'));
+      // 只有 project.json、没有 history.jsonl = "配好了但一次都没采成"（2026-12-07 实测：
+      // 这种项目原先被直接跳过 → historyPath 为 null → 采集成功后也不落盘，永远没有第一行）
+      if (!hasHistory && !hasConfig) continue;
+      const projectPath = hasConfig ? path.join(metricsPath, 'project.json') : null;
+      if (!found.has(name)) found.set(name, { name, workspace, metricsPath, flowPath: null, projectPath });
+      else {
+        const entry = found.get(name);
+        entry.metricsPath = metricsPath;
+        if (!entry.projectPath) entry.projectPath = projectPath;
+      }
     }
 
     // ② 有产品流程的项目
