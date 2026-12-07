@@ -14,6 +14,7 @@ import { promises as fsp } from 'node:fs';
 import {
   parseHistoryText,
   latestPerDate,
+  countForeignRows,
   readHistory,
   downloadsOf,
   lastSnapshot,
@@ -140,6 +141,28 @@ try {
     check('丢弃尾部切片里的半截行后仍能解析', tail.rows.length > 0, `rows=${tail.rows.length}`);
     check('尾部行数少于 200（确实只读了尾巴）', tail.rows.length < 200, `rows=${tail.rows.length}`);
     check('每一行都能 JSON.parse', tail.rows.every((item) => typeof item.ts === 'string'));
+  }
+
+  console.log('旧格式行（没有 project 字段）');
+  {
+    const legacy = [
+      { ts: '2026-12-06T01:00:04.921Z', date: '2026-12-06', releases: { 'v1.0.0': { downloads: 10 } } },
+      { ts: '2026-12-06T01:38:41.388Z', date: '2026-12-06', project: 'proj', releases: { 'v1.0.0': { downloads: 11 } } },
+      { ts: '2026-12-07T01:05:00.000Z', date: '2026-12-07', project: 'proj', releases: { 'v1.0.0': { downloads: 13 } } },
+      { ts: '2026-12-07T01:38:41.388Z', date: '2026-12-07', releases: { 'v1.0.0': { downloads: 12 } } },
+    ];
+    eq('默认：同一天取最后一条（旧格式可能更晚）', downloadsOf(latestPerDate(legacy).at(-1))['v1.0.0'], 12);
+    const preferred = latestPerDate(legacy, { preferProject: true });
+    eq('preferProject：同一天优先保留带 project 的行', downloadsOf(preferred.at(-1))['v1.0.0'], 13);
+    eq('preferProject：另一天也一样', downloadsOf(preferred.at(0))['v1.0.0'], 11);
+    eq('preferProject：不减少天数', preferred.length, 2);
+    const allLegacy = legacy.filter((item) => !item.project);
+    eq('全是旧格式时照常返回（不丢天）', latestPerDate(allLegacy, { preferProject: true }).length, 2);
+    eq('全是旧格式时最近一天取最后一条', downloadsOf(latestPerDate(allLegacy, { preferProject: true }).at(-1))['v1.0.0'], 12);
+    eq('countForeignRows 数旧格式行', countForeignRows(legacy), 2);
+    eq('countForeignRows 空数组', countForeignRows([]), 0);
+    eq('countForeignRows 容忍非数组', countForeignRows(undefined), 0);
+    eq('空字符串 project 也算旧格式', countForeignRows([{ date: '2026-12-07', project: '   ' }]), 1);
   }
 
   console.log('目录当文件读');

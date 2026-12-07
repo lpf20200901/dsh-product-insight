@@ -11,7 +11,7 @@
 
 import path from 'node:path';
 import { discoverProjects, STAGE_LABELS } from './discover.mjs';
-import { readHistory, latestPerDate, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
+import { readHistory, latestPerDate, countForeignRows, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
 import { evaluateChannels, displayVersion } from './consistency.mjs';
 
 export const STATE_PATH = '/dsh-product-insight/state';
@@ -61,7 +61,7 @@ async function projectState(project, options) {
   const history = project.historyPath
     ? await readHistory(project.historyPath)
     : { ok: false, rows: [], error: '没有 metrics 目录', truncated: false, size: 0 };
-  const rows = latestPerDate(history.rows);
+  const rows = latestPerDate(history.rows, { preferProject: true });
   const channels = channelsOf(project, rows);
   const last = lastSnapshot(rows);
   const previous = rows.length > 1 ? rows[rows.length - 2] : null;
@@ -84,6 +84,7 @@ async function projectState(project, options) {
       error: history.ok ? null : history.error,
       rows: rows.length,
       truncated: history.truncated,
+      foreignRows: countForeignRows(history.rows),
       lastDate: last?.date ?? null,
       lastTs: last?.ts ?? null,
       errors: Array.isArray(last?.errors) ? last.errors : [],

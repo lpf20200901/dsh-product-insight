@@ -59,6 +59,11 @@
       "version": "v0.1.0",
       "stage": "verify",
       "note": "2026-12-07 采集全失败那一轮（09:00 宿主刚唤醒、七渠道全挂）暴露缺口：加 needsRetry 全失败 3 分钟后补一次（用过一次不再重试）；/state 暴露 collect.lastResults 逐项目摘要，面板显示「哪几个项目没成功」；测试 414 断言全绿（新增 api-tests 13）；已同步 profile，待重启验证"
+    },
+    {
+      "version": "v0.1.0",
+      "stage": "release",
+      "note": "2026-12-07 旧采集器默认退役（不加 --legacy 直接退出）；读快照同日优先取带 project 的新格式行（preferProject），/state 暴露 history.foreignRows，面板如实提示旧行条数；测试 428 断言全绿（read-snapshot 37→47、discover 47→51）"
     }
   ],
   "updatedAt": "2026-12-07"

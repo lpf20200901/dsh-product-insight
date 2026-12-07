@@ -376,6 +376,12 @@ window.__ModuleLoader__.load({
             ]),
         noMetrics
           ? null
+          : h('div', { key: 'mixed', className: 'pi-tiny', style: { marginTop: -4 } },
+              project.history && project.history.foreignRows > 0
+                ? '这份历史里还有 ' + project.history.foreignRows + ' 条旧格式快照（来自已退役的 tools/bin/product-metrics.mjs），面板优先取新格式行。'
+                : null),
+        noMetrics
+          ? null
           : h('div', { key: 'grid', className: 'pi-grid' }, [
               h('div', { key: 'trend' }, [
                 h('div', { key: 'h', className: 'pi-section-title', style: { marginBottom: 6 } }, '累计取件趋势'),

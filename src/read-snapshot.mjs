@@ -32,17 +32,38 @@ export function parseHistoryText(text) {
   return rows;
 }
 
-/** 同一天采了多次就取最后一条（文件顺序 = 时间顺序），结果按日期升序。 */
-export function latestPerDate(rows) {
+/** 有 `project` 字段 = 本插件（或新采集器）写的行；旧 tools/bin/product-metrics.mjs 不写它。 */
+function hasProject(row) {
+  return typeof row?.project === 'string' && row.project.trim() !== '';
+}
+
+/**
+ * 同一天采了多次就取最后一条（文件顺序 = 时间顺序），结果按日期升序。
+ *
+ * `options.preferProject: true` 时，同一天里**优先取带 `project` 字段的行**：
+ * 旧采集器每天还会往同一批文件追加一行（无 project、带 comparators），
+ * 它常常比插件的 09:00 更晚，不这样挑就会一直拿到旧格式的「最新快照」。
+ */
+export function latestPerDate(rows, options = {}) {
+  const preferProject = options.preferProject === true;
   const byDate = new Map();
   for (const row of rows ?? []) {
     const date = typeof row.date === 'string' && row.date ? row.date : String(row.ts ?? '').slice(0, 10);
     if (!date) continue;
+    const prev = byDate.get(date);
+    if (preferProject && prev && hasProject(prev) && !hasProject(row)) continue;
     byDate.set(date, row);
   }
   return Array.from(byDate.entries())
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([date, row]) => ({ ...row, date }));
+}
+
+/** 数一数文件里有几行是旧格式（没有 `project` 字段）——只用于在面板上如实提示。 */
+export function countForeignRows(rows) {
+  let count = 0;
+  for (const row of rows ?? []) if (!hasProject(row)) count += 1;
+  return count;
 }
 
 /**
