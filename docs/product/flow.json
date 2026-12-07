@@ -54,7 +54,12 @@
       "version": "v0.1.0",
       "stage": "release",
       "note": "四渠道齐了：npm dsh-product-insight@0.1.0 已发布（22 文件、shasum bd47afbf）、市场 PR #21337 已开、两平台 Release 已建；Trusted Publisher 待用户配置（之后 Release 自动发）"
+    },
+    {
+      "version": "v0.1.0",
+      "stage": "verify",
+      "note": "2026-12-07 采集全失败那一轮（09:00 宿主刚唤醒、七渠道全挂）暴露缺口：加 needsRetry 全失败 3 分钟后补一次（用过一次不再重试）；/state 暴露 collect.lastResults 逐项目摘要，面板显示「哪几个项目没成功」；测试 414 断言全绿（新增 api-tests 13）；已同步 profile，待重启验证"
     }
   ],
-  "updatedAt": "2026-12-06"
+  "updatedAt": "2026-12-07"
 }
