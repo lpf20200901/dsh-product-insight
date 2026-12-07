@@ -15,6 +15,7 @@ import {
   shouldCatchUp,
   selectCatchUp,
   waitForProjects,
+  needsRetry,
   localDate,
 } from '../src/schedule.mjs';
 
@@ -204,6 +205,17 @@ console.log('waitForProjects');
 console.log('localDate');
 eq('2026-01-05 补零', localDate(local(2026, 1, 5, 0, 30)), '2026-01-05');
 eq('2026-12-04', localDate(local(2026, 12, 4, 23, 59)), '2026-12-04');
+
+console.log('needsRetry');
+eq('没有结果 → 不重试', needsRetry([]), false);
+eq('null → 不重试', needsRetry(null), false);
+eq('undefined → 不重试', needsRetry(undefined), false);
+eq('全部失败 → 重试', needsRetry([{ ok: false }, { ok: false }]), true);
+eq('有成功的 → 不重试', needsRetry([{ ok: false }, { ok: true }]), false);
+eq('全成功 → 不重试', needsRetry([{ ok: true }]), false);
+eq('已用过重试 → 不再重试', needsRetry([{ ok: false }], true), false);
+eq('非真值 ok 视为失败', needsRetry([{ ok: 1 }, {}]), true);
+eq('跳过（skipped 但 ok）不算失败', needsRetry([{ ok: true, skipped: true }]), false);
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'}  ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

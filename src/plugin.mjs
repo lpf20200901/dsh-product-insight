@@ -12,8 +12,8 @@
 
 import z from '@deepseek-ai/schemastery';
 import { discoverProjects } from './discover.mjs';
-import { buildState, registerRoutes } from './api.mjs';
-import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitForProjects } from './schedule.mjs';
+import { buildState, compactResults, registerRoutes } from './api.mjs';
+import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitForProjects, needsRetry } from './schedule.mjs';
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
 import { hasRemote } from './collect/providers.mjs';
@@ -107,6 +107,7 @@ export function apply(ctx, config = {}) {
       running: isCollecting(),
       lastRunAt: status.lastRunAt,
       lastError: status.lastError,
+      lastResults: compactResults(status.lastResults),
       nextAt: status.nextAt,
     },
   });
@@ -180,9 +181,11 @@ export function apply(ctx, config = {}) {
       if (summary.results.length) {
         status.lastError = summary.results.every((item) => !item.ok) ? '全部项目采集失败' : null;
       }
+      return summary;
     } catch (error) {
       status.lastError = error?.message ?? String(error);
       ctx.logger?.warn?.('product-insight: 定时采集失败 %o', error);
+      return null;
     } finally {
       status.running = false;
     }
@@ -226,13 +229,24 @@ export function apply(ctx, config = {}) {
         handle = setTimeout(fire, delay);
         if (typeof handle.unref === 'function') handle.unref();
       };
+      const RETRY_MS = 3 * 60 * 1000;
+      let retryUsed = false; // 这一轮是否已经重试过一次（网络整夜不通时不许无限重试）
       const fire = () => {
         if (disposed) return;
         handle = null;
         const names = pendingNames;
         pendingNames = null;
-        runOnce(names).then(() => {
+        runOnce(names).then((summary) => {
           if (disposed) return;
+          if (needsRetry(summary?.results, retryUsed)) {
+            // 唤醒瞬间网络常常还没就绪（实测 2026-12-07 09:00 全渠道失败）：3 分钟后补一次
+            retryUsed = true;
+            pendingNames = names;
+            status.nextAt = new Date(Date.now() + RETRY_MS).toISOString();
+            arm(RETRY_MS);
+            return;
+          }
+          retryUsed = false;
           status.nextAt = nextRunAt(at).toISOString();
           arm(delayUntil(nextRunAt(at)) + 1000);
         });

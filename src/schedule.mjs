@@ -107,3 +107,15 @@ export function localDate(now = new Date()) {
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }
+
+/**
+ * 一轮采集**全部失败**时，要不要在几分钟后补一次？
+ * 2026-12-07 09:00 实测：宿主刚被唤起、网络还没就绪 → 七个渠道全挂、当天数据直接丢。
+ * 规则：这一轮已经重试过就不再重试（网络整夜不通时不许无限空转），
+ * 没有结果（0 个项目）也不重试 —— 那是"没配项目"，不是网络问题。
+ */
+export function needsRetry(results, retryUsed = false) {
+  if (retryUsed === true) return false;
+  if (!Array.isArray(results) || results.length === 0) return false;
+  return results.every((item) => item?.ok !== true);
+}

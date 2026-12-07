@@ -143,6 +143,25 @@ export async function buildState(options = {}) {
   };
 }
 
+/* --------------------------------------------------------------- 采集结果摘要 */
+
+/**
+ * 把一次采集的逐项目结果压成面板能看的小结构：
+ * 只留「哪个项目、成没成、跳没跳、错在哪」，不把整行行情数据塞进 /state。
+ */
+export function compactResults(results) {
+  if (!Array.isArray(results)) return [];
+  return results.map((item) => {
+    const errors = Array.isArray(item?.errors) ? item.errors.map((error) => String(error)) : [];
+    return {
+      name: typeof item?.name === 'string' ? item.name : '未知项目',
+      ok: item?.ok === true,
+      skipped: item?.skipped === true,
+      errors: errors.slice(0, 5),
+    };
+  });
+}
+
 /* ------------------------------------------------------------------ 路由 */
 
 function writeJson(res, status, payload) {
