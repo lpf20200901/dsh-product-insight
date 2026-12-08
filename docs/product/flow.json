@@ -2,7 +2,7 @@
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
   "current": "v0.1.1",
-  "stage": "build",
+  "stage": "release",
   "stages": [
     "propose",
     "design",
@@ -21,15 +21,21 @@
       "missing": []
     },
     "build": {
-      "passed": false,
-      "missing": [
-        "真机确认「发布完整性」卡片",
-        "下一次采集后 hasTgz 从「查不到」变成真实判定"
-      ]
+      "passed": true,
+      "missing": []
     },
     "verify": {
       "passed": true,
       "missing": []
+    },
+    "release": {
+      "passed": false,
+      "missing": [
+        "GitHub Release 附件",
+        "npm 0.1.1",
+        "Gitee 发行版",
+        "市场条目 PR"
+      ]
     }
   },
   "history": [
@@ -70,8 +76,8 @@
     },
     {
       "version": "v0.1.1",
-      "stage": "build",
-      "note": "发布完整性：Release 附件 / npm 是否真有这版 / 市场钉版；等重启后看真机卡片"
+      "stage": "release",
+      "note": "72cfb9b / tag v0.1.1 / tgz 66,448 字节 sha256 bf8e5afc；市场分支已推 fork，等 Release、npm、Gitee、市场 PR"
     }
   ],
   "updatedAt": "2026-12-08"
