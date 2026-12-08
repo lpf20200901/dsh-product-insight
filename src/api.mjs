@@ -13,6 +13,7 @@ import path from 'node:path';
 import { discoverProjects, STAGE_LABELS } from './discover.mjs';
 import { readHistory, latestPerDate, countForeignRows, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
 import { evaluateChannels, displayVersion } from './consistency.mjs';
+import { evaluateIntegrity } from './integrity.mjs';
 
 export const STATE_PATH = '/dsh-product-insight/state';
 export const REFRESH_PATH = '/dsh-product-insight/refresh';
@@ -64,6 +65,14 @@ async function projectState(project, options) {
   const rows = latestPerDate(history.rows, { preferProject: true });
   const channels = channelsOf(project, rows);
   const last = lastSnapshot(rows);
+  // 发布完整性：复用同一份快照字段，不额外请求（见 src/integrity.mjs 的两个真实事故）
+  const integrity = evaluateIntegrity({
+    latest: channels.latestRow?.tag ?? channels.latest ?? null,
+    releases: last?.releases ?? null,
+    npm: last?.npm ?? null,
+    giteeReleases: last?.giteeReleases ?? null,
+    marketPin: last?.market?.pin ?? null,
+  });
   const previous = rows.length > 1 ? rows[rows.length - 2] : null;
   const total = last ? sumDownloads(last) : null;
   const totalPrev = previous ? sumDownloads(previous) : null;
@@ -107,6 +116,7 @@ async function projectState(project, options) {
       counts: channels.counts,
       current: channels.current,
     },
+    integrity,
     trend: trendOf(rows, options.trendLimit),
   };
 }

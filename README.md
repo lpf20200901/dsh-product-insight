@@ -89,6 +89,8 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
   - **灰**:市场条目抓不到(未知)、历史版本、只在本地 `docs/product/releases/` 里(开发中)
 - **趋势**:按天累计取件的面积图(纯内联 SVG)
 - **流程健康度**:阶段 chip、未过闸门的缺项、每个版本目录下有几份文档
+- **发布完整性**:最新版到底发出去没有 —— GitHub Release 有没有 `.tgz` 附件、npm 上有没有这版、市场钉的是不是同一版。
+  两条判据来自两次真实事故:v0.1.1 的 Release 建好了但附件漏挂(市场 tarball 404)、v0.1.2 的工作流 success 但 npm 上其实没有这版(只暂存)。缺数据时显示「查不到」,不会把"没采到"当成"没发"。
 
 ## 口径(别把取件当用户)
 

@@ -160,11 +160,16 @@ export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs
         for (const item of data) {
           if (!item || item.draft || typeof item.tag_name !== 'string') continue;
           const assets = Array.isArray(item.assets) ? item.assets : [];
+          // 发布完整性要用「有没有 .tgz 附件」判：v0.1.1 就是 Release 建好、附件漏挂，
+          // 市场条目里的 tarball 链接直接 404，而当时 CI 全绿。
+          const tgz = assets.find((asset) => /\.tgz$/i.test(String(asset?.name || '')));
           releases[item.tag_name] = {
             downloads: assets.reduce((sum, asset) => sum + (num(asset?.download_count) ?? 0), 0),
             size: assets.reduce((sum, asset) => sum + (num(asset?.size) ?? 0), 0),
             published: typeof item.published_at === 'string' ? item.published_at : null,
             assets: assets.length,
+            hasTgz: Boolean(tgz),
+            tgzBytes: tgz ? num(tgz.size) : null,
           };
         }
         return releases;

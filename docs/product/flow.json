@@ -1,8 +1,8 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v0.1.0",
-  "stage": "release",
+  "current": "v0.1.1",
+  "stage": "build",
   "stages": [
     "propose",
     "design",
@@ -21,8 +21,11 @@
       "missing": []
     },
     "build": {
-      "passed": true,
-      "missing": []
+      "passed": false,
+      "missing": [
+        "真机确认「发布完整性」卡片",
+        "下一次采集后 hasTgz 从「查不到」变成真实判定"
+      ]
     },
     "verify": {
       "passed": true,
@@ -64,7 +67,12 @@
       "version": "v0.1.0",
       "stage": "release",
       "note": "2026-12-07 旧采集器默认退役（不加 --legacy 直接退出）；读快照同日优先取带 project 的新格式行（preferProject），/state 暴露 history.foreignRows，面板如实提示旧行条数；测试 428 断言全绿（read-snapshot 37→47、discover 47→51）"
+    },
+    {
+      "version": "v0.1.1",
+      "stage": "build",
+      "note": "发布完整性：Release 附件 / npm 是否真有这版 / 市场钉版；等重启后看真机卡片"
     }
   ],
-  "updatedAt": "2026-12-07"
+  "updatedAt": "2026-12-08"
 }

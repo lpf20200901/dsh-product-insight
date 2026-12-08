@@ -87,6 +87,20 @@ window.__ModuleLoader__.load({
       '.pi-mono{font-family:var(--ds-font-family-code,ui-monospace,Menlo,monospace)}',
       '.pi-loading{padding:60px 20px;text-align:center;color:var(--pi-muted)}',
       '.pi-tiny{font-size:11px;color:var(--pi-muted)}',
+      '.pi-integrity-sum{margin:2px 0 6px;font-size:12px;padding:5px 10px;border-radius:5px;display:inline-block}',
+      '.pi-integrity-sum.is-ok{color:var(--pi-green);background:rgba(52,211,153,.1)}',
+      '.pi-integrity-sum.is-bad{color:#fca5a5;background:rgba(248,113,113,.12)}',
+      '.pi-integrity-sum.is-warn{color:var(--pi-amber);background:rgba(251,191,36,.1)}',
+      '.pi-integrity-sum.is-unknown{color:var(--pi-muted);background:rgba(148,163,184,.12)}',
+      '.pi-integrity{display:flex;flex-direction:column;gap:3px}',
+      '.pi-integrity-row{display:flex;gap:8px;align-items:baseline;font-size:12px}',
+      '.pi-integrity-icon{width:12px;flex:none;text-align:center;font-weight:700}',
+      '.pi-integrity-label{width:118px;flex:none;color:var(--pi-text)}',
+      '.pi-integrity-detail{color:var(--pi-muted)}',
+      '.pi-integrity-row.is-ok .pi-integrity-icon{color:var(--pi-green)}',
+      '.pi-integrity-row.is-bad .pi-integrity-icon,.pi-integrity-row.is-bad .pi-integrity-detail{color:#fca5a5}',
+      '.pi-integrity-row.is-warn .pi-integrity-icon,.pi-integrity-row.is-warn .pi-integrity-detail{color:var(--pi-amber)}',
+      '.pi-integrity-row.is-unknown .pi-integrity-icon{color:var(--pi-muted)}',
     ].join('\n');
 
     let styleInjected = false;
@@ -331,6 +345,34 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    function IntegrityBlock({ project }) {
+      const data = project && project.integrity;
+      if (!data || !Array.isArray(data.rows) || !data.rows.length) return null;
+      const s = data.summary || {};
+      const icon = (st) => (st === 'ok' ? '✓' : st === 'warn' ? '!' : st === 'bad' ? '!' : '?');
+      const headline = s.bad
+        ? '这一版没发完整'
+        : s.warn
+          ? '四渠道还没对齐（不算失败）'
+          : s.unknown
+            ? '有项查不到数据（不算失败）'
+            : '这一版发齐了';
+      const tone = s.bad ? 'is-bad' : s.warn ? 'is-warn' : s.unknown ? 'is-unknown' : 'is-ok';
+      return h('div', { key: 'integrity', className: 'pi-section' }, [
+        h('div', { key: 'h', className: 'pi-section-head' }, [
+          h('div', { key: 't', className: 'pi-section-title' }, '发布完整性'),
+          h('div', { key: 's', className: 'pi-tiny' }, '只看已采集到的快照：Release 有没有附件、npm 上有没有这版、市场钉的是不是同一版；不额外发请求。'),
+        ]),
+        h('div', { key: 'sum', className: 'pi-integrity-sum ' + tone }, headline),
+        h('div', { key: 'rows', className: 'pi-integrity' }, data.rows.map((row) =>
+          h('div', { key: row.id, className: 'pi-integrity-row is-' + row.status }, [
+            h('span', { key: 'i', className: 'pi-integrity-icon' }, icon(row.status)),
+            h('span', { key: 'l', className: 'pi-integrity-label' }, row.label),
+            h('span', { key: 'd', className: 'pi-integrity-detail' }, row.detail),
+          ]))),
+      ]);
+    }
+
     function ProjectCard({ project, collect, t }) {
       const kpi = project.kpi || {};
       const latest = kpi.latestStatus;
@@ -374,6 +416,9 @@ window.__ModuleLoader__.load({
                 ? h('div', { key: 'errs', className: 'pi-tiny', style: { marginTop: 6, color: 'var(--pi-amber)' } }, '最近一次采集有失败项：' + historyErrors.join('；'))
                 : null,
             ]),
+        noMetrics
+          ? null
+          : h(IntegrityBlock, { key: 'integrity', project }),
         noMetrics
           ? null
           : h('div', { key: 'mixed', className: 'pi-tiny', style: { marginTop: -4 } },
