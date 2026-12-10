@@ -13,8 +13,10 @@
 import z from '@deepseek-ai/schemastery';
 import { discoverProjects } from './discover.mjs';
 import { buildState, compactResults, registerRoutes } from './api.mjs';
+import { onboard } from './onboard.mjs';
 import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitForProjects, needsRetry } from './schedule.mjs';
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
+import { findGit, runCommand } from './collect/local.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
 import { hasRemote } from './collect/providers.mjs';
 
@@ -87,6 +89,13 @@ export function apply(ctx, config = {}) {
 
   const projectsNow = () => discoverProjects({ workspaces: workspaces(), metricsDir, flowFile });
 
+  // git 路径懒解析：启动时不做探测（4 次子进程），第一次真要采集时再找一次并记住。
+  let gitPath = null;
+  const git = () => {
+    if (!gitPath) gitPath = findGit({ exec: runCommand });
+    return gitPath;
+  };
+
   const status = {
     at,
     enabled: collectEnabled,
@@ -117,7 +126,12 @@ export function apply(ctx, config = {}) {
     const targets = projectIds && projectIds.length ? all.filter((project) => projectIds.includes(project.name)) : all;
     status.running = true;
     try {
-      const summary = await runExclusive(() => collectProjects(targets, { fetchImpl: globalThis.fetch, timeoutMs }));
+      const summary = await runExclusive(() => collectProjects(targets, {
+        fetchImpl: globalThis.fetch,
+        timeoutMs,
+        exec: runCommand,
+        git: git(),
+      }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
       status.lastError = summary.results.every((item) => !item.ok) && summary.results.length ? '全部项目采集失败' : null;
@@ -128,6 +142,25 @@ export function apply(ctx, config = {}) {
     } finally {
       status.running = false;
     }
+  };
+
+  /**
+   * 接入向导：建 `docs/product/flow.json` 与 `metrics/<项目>/project.json`（已存在的跳过）。
+   * 建完立刻在后台补采一次（不阻塞这次 POST）—— 人点完就能看到面板里多出一个项目，
+   * 而不是"点了没反应，等明天 09:00"。
+   */
+  const onboardOne = async (name, options = {}) => {
+    const result = onboard(name, {
+      workspaces: workspaces(),
+      metricsDir,
+      flowFile,
+      only: options?.what ?? null,
+    });
+    if (result.ok && result.wrote.length) {
+      refresh([name]).catch((error) => ctx.logger?.warn?.('product-insight: 接入后补采失败 %o', error));
+      return { ...result, collecting: true };
+    }
+    return { ...result, collecting: false };
   };
 
   /* ------------------------------------------------- 路由（webServer 可选依赖） */
@@ -144,7 +177,7 @@ export function apply(ctx, config = {}) {
   if (injectFn) {
     try {
       injectFn(['webServer'], (forkCtx) => {
-        registerRoutes(forkCtx.webServer, { state: stateOf, refresh }, forkCtx?.effect?.bind(forkCtx) ?? bindEffect());
+        registerRoutes(forkCtx.webServer, { state: stateOf, refresh, onboard: onboardOne }, forkCtx?.effect?.bind(forkCtx) ?? bindEffect());
       });
       declared = true;
     } catch (error) {
@@ -158,7 +191,7 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       ctx.logger?.debug?.('product-insight: 取 webServer 抛错 %o', error);
     }
-    if (webServer) registerRoutes(webServer, { state: stateOf, refresh }, bindEffect());
+    if (webServer) registerRoutes(webServer, { state: stateOf, refresh, onboard: onboardOne }, bindEffect());
     else ctx.logger?.debug?.('product-insight: 现在拿不到 webServer，跳过面板路由');
   }
 
@@ -175,7 +208,12 @@ export function apply(ctx, config = {}) {
         status.lastError = '没有发现任何项目（工作区注册表可能还没就绪）';
         ctx.logger?.warn?.('product-insight: 本轮没有可采集的项目');
       }
-      const summary = await runExclusive(() => collectProjects(targets, { fetchImpl: globalThis.fetch, timeoutMs }));
+      const summary = await runExclusive(() => collectProjects(targets, {
+        fetchImpl: globalThis.fetch,
+        timeoutMs,
+        exec: runCommand,
+        git: git(),
+      }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
       if (summary.results.length) {

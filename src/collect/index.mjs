@@ -1,57 +1,135 @@
 /**
  * 采集编排：**串行**跑 provider、单点失败只记一条 `errors[]`、全失败不写行。
  *
- * 为什么串行：一次采集只有 6~7 个请求，串行的总耗时可接受；
+ * 一条项目要采三块，来源与"失败怎么算"都不相同：
+ *   ① 本地开发进度（git / 发布文档 / 未提交改动）—— 没有网络也能采，写 `dev-progress.json`
+ *   ② PR / Release 状态（`api.github.com`，清单来自 `metrics/<项目>/project.json#prs`）—— 写 `pr-status.json`
+ *   ③ 市场指标（npm / GitHub / Gitee / 市场条目）—— 写 `history.jsonl`
+ * ①② 搬自本机私有脚本（市场用户没有那两个脚本），③ 一直是插件自己的。
+ *
+ * 为什么串行：一次采集只有十几个请求，串行的总耗时可接受；
  * 而并发会在别人家 API 上留下"突然一批同 IP 请求"的痕迹 —— 不值。
  * 互斥（`inflight`）保证"定时 + 手动刷新"撞车时只跑一次。
  */
 
+import path from 'node:path';
+import fs from 'node:fs';
+
 import { makeProviders, hasRemote } from './providers.mjs';
 import { buildRow, appendSnapshot } from './append.mjs';
+import { collectDevProgress, writeDevProgress, collectPrStatus, writePrStatus } from './local.mjs';
 
 let inflight = null;
 
-async function collectOne(project, { fetchImpl, timeoutMs, now, write }) {
-  if (!hasRemote(project?.project)) {
-    return { name: project?.name ?? '?', ok: false, skipped: true, reason: '未配置 project.json（没有远程渠道）' };
-  }
-  const providers = makeProviders({ project: project.project, fetchImpl, timeoutMs });
-  const errors = [];
-  const collected = {};
+/** 指标快照目录：配置里指的路径优先，否则 `<工作区>/metrics/<项目名>`。 */
+export function metricsDirOf(project, { metricsDir = 'metrics' } = {}) {
+  if (project?.metricsPath) return project.metricsPath;
+  if (project?.workspace) return path.join(project.workspace, metricsDir, project.name);
+  return null;
+}
 
-  for (const provider of providers) {
+function hasPrConfig(project) {
+  // 只认 `prs`：单独查 Release 与 ③ 的 github.releases 完全重复（一次采集省一个请求）。
+  return Boolean(project && typeof project === 'object' && Array.isArray(project.prs) && project.prs.length > 0);
+}
+
+function dirExists(dir) {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function collectOne(project, options) {
+  const { fetchImpl, timeoutMs, now, write, exec, git } = options;
+  const metricsDir = metricsDirOf(project, options);
+  const errors = [];
+  const local = { devProgress: null, prStatus: null };
+
+  // ① 本地开发进度：只要求项目目录存在（纯指标项目没有本地仓库，跳过）
+  if (project?.dir && dirExists(project.dir)) {
     try {
-      const data = await provider.run();
-      if (data !== undefined && data !== null) collected[provider.key] = data;
+      const row = collectDevProgress({ name: project.name, dir: project.dir, exec, git, now });
+      if (write !== false && metricsDir) writeDevProgress(metricsDir, row);
+      local.devProgress = { ok: true, stage: row.stage, version: row.version ?? null };
     } catch (error) {
-      errors.push(`${provider.key}: ${error?.message ?? String(error)}`);
+      errors.push(`dev-progress: ${error?.message ?? String(error)}`);
+      local.devProgress = { ok: false, error: error?.message ?? String(error) };
     }
   }
 
-  const keys = Object.keys(collected);
-  if (keys.length === 0) {
-    return { name: project.name, ok: false, errors, reason: '全部渠道都失败了，不写快照' };
+  // ② PR / Release 状态：必须有 project.json 里的 github 或 prs
+  if (project?.project && hasPrConfig(project.project)) {
+    try {
+      const data = await collectPrStatus({ name: project.name, project: project.project, fetchImpl, timeoutMs, now });
+      if (write !== false && metricsDir) writePrStatus(metricsDir, data);
+      local.prStatus = { ok: data.errors.length === 0, errors: data.errors.slice(0, 5), prs: data.prs.length };
+      if (data.errors.length) errors.push(...data.errors);
+    } catch (error) {
+      errors.push(`pr-status: ${error?.message ?? String(error)}`);
+      local.prStatus = { ok: false, error: error?.message ?? String(error) };
+    }
   }
 
-  const row = buildRow({
-    name: project.name,
-    errors,
-    now,
-    collected: {
-      github: collected['github.repo'] ?? null,
-      releases: collected['github.releases'] ?? null,
-      gitee: collected['gitee.repo'] ?? null,
-      giteeReleases: collected['gitee.releases'] ?? null,
-      // 两路可能只成一路：只剩下载数时也要留着（一致性判定靠 meta 的 versions，缺了就当没有历史版本）。
-      npm: collected['npm.meta'] || collected['npm.downloads']
-        ? { ...(collected['npm.meta'] ?? {}), ...(collected['npm.downloads'] ?? {}) }
-        : null,
-      market: collected['market.pin'] ?? null,
-    },
-  });
+  // ③ 市场指标：没配远程渠道就跳过（但 ①② 已经采到的照常算成功）
+  let collected = {};
+  let row = null;
+  let skipped = null;
+  if (!hasRemote(project?.project)) {
+    skipped = '未配置 project.json（没有远程渠道）';
+  } else {
+    const providers = makeProviders({ project: project.project, fetchImpl, timeoutMs });
+    for (const provider of providers) {
+      try {
+        const data = await provider.run();
+        if (data !== undefined && data !== null) collected[provider.key] = data;
+      } catch (error) {
+        errors.push(`${provider.key}: ${error?.message ?? String(error)}`);
+      }
+    }
+    if (Object.keys(collected).length > 0) {
+      row = buildRow({
+        name: project.name,
+        errors,
+        now,
+        collected: {
+          github: collected['github.repo'] ?? null,
+          releases: collected['github.releases'] ?? null,
+          gitee: collected['gitee.repo'] ?? null,
+          giteeReleases: collected['gitee.releases'] ?? null,
+          // 两路可能只成一路：只剩下载数时也要留着（一致性判定靠 meta 的 versions，缺了就当没有历史版本）。
+          npm: collected['npm.meta'] || collected['npm.downloads']
+            ? { ...(collected['npm.meta'] ?? {}), ...(collected['npm.downloads'] ?? {}) }
+            : null,
+          market: collected['market.pin'] ?? null,
+        },
+      });
+      if (write !== false && project.historyPath) await appendSnapshot(project.historyPath, row);
+    } else {
+      errors.push('全部渠道都失败了，不写快照');
+    }
+  }
 
-  if (write !== false && project.historyPath) await appendSnapshot(project.historyPath, row);
-  return { name: project.name, ok: true, row, errors };
+  const localOk = Boolean(local.devProgress?.ok || local.prStatus?.ok);
+  if (!row && !localOk) {
+    return {
+      name: project?.name ?? '?',
+      ok: false,
+      skipped: Boolean(skipped),
+      reason: skipped ?? '全部渠道都失败了，不写快照',
+      errors,
+      local,
+    };
+  }
+
+  return {
+    name: project.name,
+    ok: true,
+    row,
+    errors,
+    local,
+  };
 }
 
 /** 采一批项目；单个失败不抛，结果逐项返回。 */

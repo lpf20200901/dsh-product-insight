@@ -197,6 +197,8 @@ if (page) {
   ok(text.includes('产品洞察'), '首屏应出现标题');
   ok(text.includes('版本 × 渠道一致性'), '首屏应出现副标题');
   ok(text.includes('正在读本机的产品指标'), '取数前应显示加载文案');
+  // 手动触发是明确诉求：按钮必须常显，不能只在"上次失败"时才出现
+  ok(text.includes('立即采集'), '首屏就要有「立即采集」按钮（不等失败）');
 }
 
 /* apply 必须容忍缺槽的宿主（老内核没有 sidebar.panellist） */
@@ -211,6 +213,20 @@ ok(threw === null, `缺 slots 的宿主上 apply 不应抛：${threw ? threw.mes
 /* 样式只注入一次，且挂在文档上 */
 ok(styleTags.length === 1, '样式应只注入一个 <style> 标签');
 ok(String(styleTags[0]?.textContent || '').includes('.pi-root'), '样式表应包含 .pi-root 规则');
+
+/* ---------------------------------------------------------------- 接入向导（静态） */
+
+// 候选区渲染依赖异步取数，React 替身不跑 useEffect —— 这里钉住"该有的接线都在"。
+ok(source.includes('/dsh-product-insight/onboard'), '客户端必须调接入路由');
+ok(source.includes('可接入的项目'), '面板要有「可接入的项目」区块');
+ok(source.includes('没有待接入的项目'), '候选为空时区块要常显并写明「没有待接入的项目」');
+ok(source.includes('candsOpen ? h(CandidatesSection'), '候选区默认收起，点标题栏按钮才展开');
+ok(source.includes('candidates.length'), '收起按钮上要标出可接入的项目数量');
+ok(source.includes('pi-collapsed'), '项目卡片要能折叠（照产品进度面板的 ▾/▸）');
+ok(source.includes('pi-versions-toggle'), '版本 × 渠道表要能折叠');
+ok(source.includes('建 flow.json'), '候选行要给「建 flow.json」按钮');
+ok(source.includes('建 project.json'), '候选行要给「建 project.json」按钮');
+ok(/onboard\s*\(/.test(source), 'useInsightData 要暴露 onboard 动作');
 
 /* ---------------------------------------------------------------- 结果 */
 

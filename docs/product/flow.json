@@ -1,7 +1,7 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v0.1.1",
+  "current": "v0.2.0",
   "stage": "release",
   "stages": [
     "propose",
@@ -32,7 +32,7 @@
       "passed": false,
       "missing": [
         "GitHub Release 附件",
-        "npm 0.1.1",
+        "npm 0.2.0",
         "Gitee 发行版",
         "市场条目 PR"
       ]
@@ -78,7 +78,12 @@
       "version": "v0.1.1",
       "stage": "release",
       "note": "72cfb9b / tag v0.1.1 / tgz 66,448 字节 sha256 bf8e5afc；市场分支已推 fork，等 Release、npm、Gitee、市场 PR"
+    },
+    {
+      "version": "v0.2.0",
+      "stage": "release",
+      "note": "①本地采集搬进宿主（dev-progress + PR/Release，旧 tools 脚本退役）②「立即采集」常显 ③接入向导（扫描工作区缺 flow.json/project.json 的项目，点一下补齐并补采）④市场条目 PR 自动发现；631 断言全绿，真机三项目采通"
     }
   ],
-  "updatedAt": "2026-12-08"
+  "updatedAt": "2026-12-10"
 }

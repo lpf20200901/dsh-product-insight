@@ -1,7 +1,7 @@
 /**
  * api.mjs 的可序列化摘要（compactResults）—— 面板只该看到"哪个项目、成没成、错在哪"。
  */
-import { compactResults } from '../src/api.mjs';
+import { compactResults, createOnboardRoute, registerRoutes, ONBOARD_PATH, STATE_PATH, REFRESH_PATH } from '../src/api.mjs';
 
 let passed = 0;
 const failures = [];
@@ -72,6 +72,90 @@ eq('多项目保序', compactResults([
 // 结果必须是可 JSON 序列化的纯数据（/state 直接 JSON.stringify）
 const roundTrip = JSON.parse(JSON.stringify(compactResults([{ name: 'n', ok: true, errors: [] }])));
 eq('可 JSON 往返', roundTrip, [{ name: 'n', ok: true, skipped: false, errors: [] }]);
+
+// ---------------------------------------------------------------- 接入向导路由
+
+function fakeReq(bodyText, { method = 'POST', remoteAddress = '127.0.0.1' } = {}) {
+  return {
+    method,
+    socket: { remoteAddress },
+    async *[Symbol.asyncIterator]() {
+      if (bodyText) yield Buffer.from(bodyText, 'utf8');
+    },
+  };
+}
+
+function fakeRes() {
+  const res = { statusCode: 0, headers: {}, body: '' };
+  res.writeHead = (status, headers) => {
+    res.statusCode = status;
+    Object.assign(res.headers, headers || {});
+  };
+  res.end = (text) => {
+    res.body += String(text ?? '');
+  };
+  return res;
+}
+
+async function callOnboard(route, bodyText, options) {
+  const res = fakeRes();
+  await route.handler(fakeReq(bodyText, options), res);
+  let payload = null;
+  try {
+    payload = JSON.parse(res.body);
+  } catch {
+    payload = null;
+  }
+  return { status: res.statusCode, payload };
+}
+
+eq('路由路径固定', ONBOARD_PATH, '/dsh-product-insight/onboard');
+
+const onboardCalls = [];
+const onboardRoute = createOnboardRoute(async (name, options) => {
+  onboardCalls.push({ name, options });
+  return { ok: true, wrote: [name], steps: [] };
+});
+
+const okCall = await callOnboard(onboardRoute, JSON.stringify({ name: 'demo', what: 'metrics' }));
+eq('正常接入 → 200', okCall.status, 200);
+eq('正常接入 → ok 透传', okCall.payload?.ok, true);
+eq('name 原样传给接入函数', onboardCalls[0]?.name, 'demo');
+eq('what=metrics 原样传', onboardCalls[0]?.options?.what, 'metrics');
+
+await callOnboard(onboardRoute, JSON.stringify({ name: 'demo2', what: 'bogus' }));
+eq('非法 what 归一为 null（两处都补）', onboardCalls[1]?.options?.what, null);
+
+const before = onboardCalls.length;
+const noName = await callOnboard(onboardRoute, JSON.stringify({ what: 'flow' }));
+eq('缺 name → ok:false', noName.payload?.ok, false);
+eq('缺 name 不调用接入函数', onboardCalls.length, before);
+
+const whitespace = await callOnboard(onboardRoute, JSON.stringify({ name: '   ' }));
+eq('空白 name 也拒绝', whitespace.payload?.ok, false);
+
+const forbidden = await callOnboard(onboardRoute, JSON.stringify({ name: 'demo' }), { remoteAddress: '10.0.0.7' });
+eq('非本机来源 → 403', forbidden.status, 403);
+
+const wrongMethod = await callOnboard(onboardRoute, '', { method: 'GET' });
+eq('非 POST → 405', wrongMethod.status, 405);
+
+const brokenRoute = createOnboardRoute(async () => {
+  throw new Error('磁盘满了');
+});
+const broken = await callOnboard(brokenRoute, JSON.stringify({ name: 'demo' }));
+eq('接入抛错 → 500', broken.status, 500);
+check('接入抛错带可读原因', String(broken.payload?.error || '').includes('磁盘满了'));
+
+// registerRoutes：三条路由，顺序固定 state → refresh → onboard
+const seen = [];
+const fakeWebServer = { register(route) { seen.push(route.path); return () => {}; } };
+registerRoutes(fakeWebServer, {
+  state: async () => ({ ok: true }),
+  refresh: async () => ({ ok: true }),
+  onboard: async () => ({ ok: true }),
+});
+eq('注册三条路由（含接入）', seen, [STATE_PATH, REFRESH_PATH, ONBOARD_PATH]);
 
 if (failures.length) {
   console.error(`\n${failures.length} 条失败 / ${passed + failures.length} 条断言`);

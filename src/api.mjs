@@ -11,12 +11,14 @@
 
 import path from 'node:path';
 import { discoverProjects, STAGE_LABELS } from './discover.mjs';
+import { scanCandidates } from './onboard.mjs';
 import { readHistory, latestPerDate, countForeignRows, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
 import { evaluateChannels, displayVersion } from './consistency.mjs';
 import { evaluateIntegrity } from './integrity.mjs';
 
 export const STATE_PATH = '/dsh-product-insight/state';
 export const REFRESH_PATH = '/dsh-product-insight/refresh';
+export const ONBOARD_PATH = '/dsh-product-insight/onboard';
 
 function sumDownloads(row) {
   const downloads = downloadsOf(row);
@@ -150,6 +152,13 @@ export async function buildState(options = {}) {
     workspaces: options.workspaces ?? [],
     collect: options.collect ?? null,
     projectsRoot: options.workspaces?.[0] ?? null,
+    // 接入向导：有 package.json、但还缺 flow.json 或 metrics 配置的项目。
+    // 放在 /state 里而不是单独一条路由：面板第一屏就要能直接给"怎么接"的入口。
+    candidates: scanCandidates({
+      workspaces: options.workspaces ?? [],
+      metricsDir: options.metricsDir,
+      flowFile: options.flowFile,
+    }),
     projects: states,
   };
 }
@@ -246,12 +255,29 @@ export function createRefreshRoute(refresh) {
   });
 }
 
-/** 注册两条路由；`effect` 负责把 disposer 挂到插件生命周期上。 */
+/**
+ * 接入向导：`{name, what?}`。
+ * `what` 指定只补一处（`flow` / `metrics`），缺省两处都补（已存在的那部分自动跳过）。
+ */
+export function createOnboardRoute(onboard) {
+  return guarded({
+    path: ONBOARD_PATH,
+    run: async (body) => {
+      const name = typeof body?.name === 'string' ? body.name.trim() : '';
+      if (!name) return { ok: false, error: '缺少 name' };
+      const what = body?.what === 'flow' || body?.what === 'metrics' ? body.what : null;
+      return onboard(name, { what });
+    },
+  });
+}
+
+/** 注册三条路由；`effect` 负责把 disposer 挂到插件生命周期上。 */
 export function registerRoutes(webServer, handlers, effect) {
   if (!webServer || typeof webServer.register !== 'function') return [];
   const routes = [
     createStateRoute(handlers.state),
     createRefreshRoute(handlers.refresh),
+    createOnboardRoute(handlers.onboard),
   ];
   return routes.map((route, index) => {
     const dispose = typeof effect === 'function'

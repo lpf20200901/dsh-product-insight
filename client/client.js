@@ -12,7 +12,8 @@
  * `main` 给 keyed 全屏页：点图标进入、离开时卸载 —— 所以数据在模块作用域缓存 60 秒，
  * 来回切换不重复打路由。绝不 iframe 宿主 HTML（dsh-doc practices 明确禁止）。
  *
- * 数据来自 `POST /dsh-product-insight/state`；「立即采集」只在有失败项时出现。
+ * 数据来自 `POST /dsh-product-insight/state`；「立即采集」常显（出错时尤其要能点它），
+ * 「可接入的项目」来自 state.candidates，一键建 flow.json / project.json。
  */
 
 window.__ModuleLoader__.load({
@@ -29,6 +30,7 @@ window.__ModuleLoader__.load({
     const PLUGIN_ID = 'dsh-product-insight';
     const STATE_URL = '/dsh-product-insight/state';
     const REFRESH_URL = '/dsh-product-insight/refresh';
+    const ONBOARD_URL = '/dsh-product-insight/onboard';
     const STYLE_ID = 'dsh-product-insight/page.css';
     const NS = 'dsh-product-insight';
 
@@ -45,8 +47,16 @@ window.__ModuleLoader__.load({
       '.pi-head-actions{margin-left:auto;display:flex;gap:8px;align-items:center}',
       '.pi-btn{border:1px solid var(--pi-border);background:var(--pi-panel);color:var(--pi-text);border-radius:8px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}',
       '.pi-btn:hover{border-color:var(--pi-cyan)}.pi-btn[disabled]{opacity:.45;cursor:default}',
+      '.pi-btn-on{border-color:rgba(110,231,255,.55);color:var(--pi-cyan)}',
       '.pi-project{background:var(--pi-panel);border:1px solid var(--pi-border);border-radius:14px;margin-bottom:18px;overflow:hidden}',
       '.pi-project-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--pi-border)}',
+      '.pi-project-head.is-toggle{cursor:pointer;user-select:none}',
+      '.pi-project.pi-collapsed > :not(.pi-project-head){display:none}',
+      '.pi-caret{width:12px;flex:none;color:var(--pi-muted);font-size:11px}',
+      '.pi-versions-toggle{cursor:pointer;list-style:none}',
+      '.pi-versions-toggle::-webkit-details-marker{display:none}',
+      '.pi-versions-toggle .pi-caret::before{content:"▾"}',
+      'details.pi-section:not([open]) .pi-versions-toggle .pi-caret::before{content:"▸"}',
       '.pi-project-name{font-weight:600;font-size:15px}',
       '.pi-chip{border:1px solid var(--pi-border);border-radius:999px;padding:1px 9px;font-size:11px;color:var(--pi-muted);white-space:nowrap}',
       '.pi-chip-stage{color:var(--pi-cyan);border-color:rgba(110,231,255,.35);background:rgba(110,231,255,.08)}',
@@ -221,7 +231,27 @@ window.__ModuleLoader__.load({
         }
       }, [load]);
 
-      return { state, error, loading, busy, reload: () => load(true), refresh };
+      /** 接入向导：建 flow.json / project.json（宿主会顺手补采一次）。 */
+      const onboard = useCallback(async (name, what) => {
+        setBusy(true);
+        try {
+          const response = await fetch(ONBOARD_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name, what: what || undefined }),
+          });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result || !result.ok) {
+            throw new Error((result && (result.error || result.message)) || 'HTTP ' + response.status);
+          }
+          await load(true);
+          return result;
+        } finally {
+          setBusy(false);
+        }
+      }, [load]);
+
+      return { state, error, loading, busy, reload: () => load(true), refresh, onboard };
     }
 
     /* ------------------------------------------------------------------ 图表 */
@@ -373,15 +403,22 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    function ProjectCard({ project, collect, t }) {
+    function ProjectCard({ project, collect, t, defaultOpen }) {
+      const [open, setOpen] = useState(defaultOpen !== false);
       const kpi = project.kpi || {};
       const latest = kpi.latestStatus;
       const stale = project.history && project.history.lastTs ? clockOf(project.history.lastTs) : null;
       const historyErrors = project.history && Array.isArray(project.history.errors) ? project.history.errors : [];
       const noMetrics = !project.history || project.history.rows === 0;
 
-      return h('section', { className: 'pi-project' }, [
-        h('header', { key: 'head', className: 'pi-project-head' }, [
+      return h('section', { className: 'pi-project' + (open ? '' : ' pi-collapsed') }, [
+        h('header', {
+          key: 'head',
+          className: 'pi-project-head is-toggle',
+          onClick: () => setOpen((value) => !value),
+          'aria-expanded': open,
+        }, [
+          h('span', { key: 'caret', className: 'pi-caret' }, open ? '▾' : '▸'),
           h('div', { key: 'name', className: 'pi-project-name' }, project.title || project.name),
           project.stage ? h('span', { key: 'stage', className: 'pi-chip pi-chip-stage' }, project.stageLabel) : null,
           project.current ? h('span', { key: 'cur', className: 'pi-chip pi-chip-dev' }, project.current) : null,
@@ -406,9 +443,12 @@ window.__ModuleLoader__.load({
             ]),
         noMetrics
           ? null
-          : h('div', { key: 'matrix', className: 'pi-section' }, [
-              h('div', { key: 'h', className: 'pi-section-head' }, [
+          : h('details', { key: 'matrix', className: 'pi-section', open: true }, [
+              h('summary', { key: 'h', className: 'pi-section-head pi-versions-toggle' }, [
+                h('span', { key: 'caret', className: 'pi-caret' }),
                 h('div', { key: 't', className: 'pi-section-title' }, '版本 × 渠道'),
+                h('span', { key: 'n', className: 'pi-chip' },
+                  (project.channels && Array.isArray(project.channels.rows) ? project.channels.rows.length : 0) + ' 个版本'),
                 h('div', { key: 's', className: 'pi-tiny' }, '四渠道（GitHub / Gitee / npm / 市场）是否指向同一版；矩阵只认最近一次快照。'),
               ]),
               h(ChannelTable, { key: 'table', project }),
@@ -442,14 +482,66 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /**
+     * 接入向导：列出工作区里有 package.json、但还没接进面板的项目，
+     * 并给出"缺哪一份、点一下补上"。
+     */
+    function CandidatesSection({ candidates, busy, onboard }) {
+      const list = Array.isArray(candidates) ? candidates : [];
+      const [error, setError] = useState(null);
+      if (!list.length) {
+        // 常显：没有候选时也留一块，免得人以为这个功能没了
+        return h('section', { className: 'pi-project' }, [
+          h('header', { key: 'head', className: 'pi-project-head' }, [
+            h('div', { key: 't', className: 'pi-project-name' }, '可接入的项目'),
+            h('div', { key: 'sp', className: 'pi-spacer' }),
+          ]),
+          h('div', { key: 'e', className: 'pi-tiny', style: { margin: '10px 18px 0' } }, '没有待接入的项目 —— 工作区里新加的项目会自动出现在这里'),
+        ]);
+      }
+      const run = (name, what) => {
+        setError(null);
+        Promise.resolve()
+          .then(() => onboard(name, what))
+          .catch((err) => setError(String((err && err.message) || err)));
+      };
+      return h('section', { className: 'pi-project' }, [
+        h('header', { key: 'head', className: 'pi-project-head' }, [
+          h('div', { key: 't', className: 'pi-project-name' }, '可接入的项目'),
+          h('span', { key: 'n', className: 'pi-chip' }, list.length + ' 个'),
+          h('div', { key: 'sp', className: 'pi-spacer' }),
+          h('span', { key: 'd', className: 'pi-tiny' }, '建 flow.json 后两个页签都能看见它；建 project.json 后开始采指标'),
+        ]),
+        error ? h('div', { key: 'e', className: 'pi-warn', style: { margin: '10px 18px 0' } }, '接入失败：' + error) : null,
+        ...list.map((candidate) => {
+          const missing = Array.isArray(candidate.missing) ? candidate.missing : [];
+          return h('div', { key: candidate.name, className: 'pi-section' }, h('div', {
+            style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' },
+          }, [
+            h('span', { key: 'n', className: 'pi-project-name' }, candidate.name),
+            candidate.github ? h('span', { key: 'g', className: 'pi-tiny' }, candidate.github) : null,
+            candidate.version ? h('span', { key: 'v', className: 'pi-chip' }, candidate.version) : null,
+            h('span', { key: 'sp', className: 'pi-spacer' }),
+            missing.includes('flow')
+              ? h('button', { key: 'f', className: 'pi-btn', disabled: busy, onClick: () => run(candidate.name, 'flow') }, '建 flow.json')
+              : null,
+            missing.includes('metrics')
+              ? h('button', { key: 'm', className: 'pi-btn', disabled: busy, onClick: () => run(candidate.name, 'metrics') }, '建 project.json')
+              : null,
+          ]));
+        }),
+      ]);
+    }
+
     function PageInner(props) {
       const t = props && typeof props.t === 'function' ? props.t : (key) => key;
-      const { state, error, loading, busy, reload, refresh } = useInsightData();
+      const { state, error, loading, busy, reload, refresh, onboard } = useInsightData();
       ensureStyles();
 
       const projects = state && Array.isArray(state.projects) ? state.projects : [];
-      const needRefresh = error || (state && state.collect && state.collect.lastError);
-      const failedAny = projects.some((project) => project.history && project.history.errors && project.history.errors.length);
+      const candidates = state && Array.isArray(state.candidates) ? state.candidates : [];
+      // 候选默认收起：按钮在标题栏里，点开才展开，按钮上直接标出有几个
+      const [candsOpen, setCandsOpen] = useState(false);
 
       return h('div', { className: 'pi-root' }, h('div', { className: 'pi-wrap' }, [
         h('header', { key: 'head', className: 'pi-head' }, [
@@ -461,9 +553,13 @@ window.__ModuleLoader__.load({
             state && state.collect && state.collect.running ? h('span', { key: 'run', className: 'pi-tiny' }, '正在采集…') : null,
             state ? h('span', { key: 'gen', className: 'pi-tiny' }, '快照 ' + (clockOf(state.generatedAt) || '') +
               (state.collect && state.collect.nextAt ? ' · 下次 ' + (state.collect.nextAt ? clockOf(state.collect.nextAt) : '') : '')) : null,
-            needRefresh || failedAny
-              ? h('button', { key: 'refresh', className: 'pi-btn', disabled: busy, onClick: refresh }, busy ? '采集中…' : '立即采集')
-              : null,
+            h('button', { key: 'refresh', className: 'pi-btn', disabled: busy, onClick: refresh }, busy ? '采集中…' : '立即采集'),
+            h('button', {
+              key: 'cands',
+              className: 'pi-btn' + (candsOpen ? ' pi-btn-on' : ''),
+              onClick: () => setCandsOpen((value) => !value),
+              'aria-expanded': candsOpen,
+            }, (candsOpen ? '收起接入' : '可接入的项目') + '（' + candidates.length + '）'),
             h('button', { key: 'reload', className: 'pi-btn', disabled: loading, onClick: reload }, loading ? '加载中…' : '刷新视图'),
           ]),
         ]),
@@ -481,13 +577,14 @@ window.__ModuleLoader__.load({
             })()
           : null,
         !state && loading ? h('div', { key: 'load', className: 'pi-loading' }, '正在读本机的产品指标…') : null,
-        state && !projects.length
+        candsOpen ? h(CandidatesSection, { key: 'cands', candidates, busy, onboard }) : null,
+        state && !projects.length && !candidates.length
           ? h('div', { key: 'none', className: 'pi-empty' }, [
               h('div', { key: 'a' }, t('emptyTitle')),
               h('div', { key: 'b', className: 'pi-tiny', style: { marginTop: 6 } }, t('emptyBody')),
             ])
           : null,
-        ...projects.map((project) => h(ProjectCard, { key: project.name, project, collect: state && state.collect, t })),
+        ...projects.map((project, index) => h(ProjectCard, { key: project.name, project, collect: state && state.collect, t, defaultOpen: index === 0 })),
         state && state.collect && state.collect.at
           ? h('div', { key: 'foot', className: 'pi-tiny', style: { marginTop: 4 } },
               '采集锚点 ' + state.collect.at + '（本地时间）；停机超过 20 小时会在启动后补采一次。')

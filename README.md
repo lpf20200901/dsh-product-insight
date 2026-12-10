@@ -49,13 +49,17 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
 
 装上后:侧边栏出现「产品洞察」图标 → 点开就是全屏页。首装如果本地还没有快照,插件会在 5 秒后自动采一次。
 
-## 数据从哪来(三处,都是本机文件)
+## 数据从哪来(五处,都是本机文件)
 
 | 文件 | 谁产出 | 内容 |
 | --- | --- | --- |
 | `<项目>/docs/product/flow.json` | 人 / 流程技能 | 阶段、当前版本、未通过的闸门 |
 | `<工作区>/metrics/<项目>/history.jsonl` | **本插件的定时采集** | 每天一条快照:star、各版本取件、npm 下载、市场钉版 |
-| `<工作区>/metrics/<项目>/project.json` | 人写一次 | 采集目标:`{ title, github, gitee, npm, marketUrl }` |
+| `<工作区>/metrics/<项目>/project.json` | 人写一次（或面板「接入」一键生成） | 采集目标:`{ title, github, gitee, npm, marketUrl, prs? }` |
+| `<工作区>/metrics/<项目>/dev-progress.json` | **本插件的定时采集**(本地 git) | 版本、最新 tag、分支/HEAD、未提交改动、变更说明与发布记录是否齐全 |
+| `<工作区>/metrics/<项目>/pr-status.json` | **本插件的定时采集**(GitHub API) | 市场条目 PR(自动发现,带版本号)+ `project.json#prs` 手填的 PR:合并状态、CI 检查、最新 Release |
+
+后两份是给 [dsh-product-flow](https://github.com/lpf20200901/dsh-product-flow) 面板用的，文件名与字段和它的旧脚本逐字一致，**换了生成者，面板不用改**。
 
 `project.json` 只写一次,之后采集按它去拉数据:
 
@@ -65,20 +69,48 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
   "github": "lpf20200901/dsh-memory-delta",
   "gitee": "xingluzhe/dsh-memory-delta",
   "npm": "dsh-memory-delta",
-  "marketUrl": "https://raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/lpf20200901__dsh-memory-delta.yml"
+  "marketUrl": "https://raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/lpf20200901__dsh-memory-delta.yml",
+  "prs": [
+    { "label": "推荐目录", "repo": "omdsh-dev/dsh-better-sidebar", "number": 723, "version": "1.3.3" }
+  ]
 }
 ```
+
+**市场条目的 PR 不用手填**:采集时会去清单仓库(`marketUrl` 所在仓库)搜标题里带项目名与版本号的 PR,
+自动并进 `pr-status.json`。`prs` 只用来补自动发现不了的 —— 比如 better-sidebar 推荐目录的 PR,
+标题里没有版本号。
 
 没有 `project.json` 的项目只显示流程与本地文档,不联网、不报错。
 
 ## 采集怎么工作(插件自带的定时器,不是你任务列表里的定时任务)
 
+每轮采集按顺序做三件事,任何一件失败都不影响其余两件:
+
+1. **本地开发进度**(不联网):对配置了工作区目录的项目跑 `git status / tag / log`,看变更说明与发布记录齐不齐 → `dev-progress.json`
+2. **PR / Release 状态**(只打 `api.github.com`):自动搜市场清单仓库里标题带版本号的 PR,再加上 `project.json#prs` 手填的,查合并状态与 CI 检查 → `pr-status.json`
+3. **渠道指标**(只打五个公开接口):star、各版本取件、npm 下载、市场条目钉的版本 → `history.jsonl`
+
+其余规则:
+
 - **每天一个锚点**,默认 `09:00`(`collect.at` 可改,格式 `HH:MM`)
+- **手动随时采**:面板右上角「立即采集」常显,点一下就跑一轮(和定时采集共用一把锁,不会双跑)
 - **首装补采**:本地没有快照 → 5 秒后立即采一次
 - **重启补采**:距上次采集超过 `collect.catchUpHours`(默认 20 小时)→ 起来就补一次
 - **失败不写脏行**:所有渠道都失败时**一行都不写**,旧快照原样保留;单渠道失败记进那一行的 `errors`
-- **不并发**:同一时刻只跑一轮(手动"立即采集"与定时采集共用一把锁)
+- **不并发**:同一时刻只跑一轮
 - 只在 DSH 运行时生效(窗口收进托盘也算在运行),所以面板永远显示「数据截至 …」
+
+## 接入工作区里的新项目
+
+面板顶部会列出「**可接入的项目**」:工作区里任何一个有 `package.json`、但还没进面板的目录。每一行给两个按钮:
+
+| 按钮 | 建什么 | 结果 |
+| --- | --- | --- |
+| 建 `flow.json` | `<项目>/docs/product/flow.json` 最小模板(`stage: idle`，**不替你猜进度**) | 产品流程的进度页签能看见它 |
+| 建 `project.json` | `metrics/<项目>/project.json`(只从 `package.json` 推 title / github / npm) | 开始采指标;点完立刻在后台补采一次 |
+
+两条纪律:目标文件**已存在就拒绝**(绝不覆盖人写的东西);项目名必须是工作区里真实存在的目录(防路径穿越)。
+不想用面板也行 —— 照着上面的例子手写两个文件,效果一样。
 
 ## 面板读什么
 
@@ -109,7 +141,7 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
 ## 测试
 
 ```bash
-npm test        # 375 断言:定时 36 / 一致性 75 / 发现 47 / 快照 37 / 采集 93 / 兼容 57 / 客户端 30
+npm test        # 586 断言:定时 62 / 一致性 75 / 完整性 28 / 发现 51 / 快照 47 / 采集 93 / 接口 27 / 本地采集 64 / 接入 57 / 兼容 46 / 客户端 36
 ```
 
 - 测试里**禁止真实网络**:`fetch` 一律注入替身,并按域名白名单反查"没有打到意料外的地址"
@@ -121,6 +153,7 @@ npm test        # 375 断言:定时 36 / 一致性 75 / 发现 47 / 快照 37 / 
 - 不读 GitHub Traffic(需要 token)、不做多工作区合并
 - 不后台常驻、不开机自启:只在 DSH 运行时采集
 - 不写项目文件:矩阵发现不一致不会替你改市场条目 —— 它只负责让你看见
+- 不替你判断进度:「接入」生成的 `flow.json` 一律 `stage: idle`,阶段只能由人或流程技能推进
 - 不做 token / 成本 / 会话用量看板(生态里已有)
 
 ## 借鉴与致谢

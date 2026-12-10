@@ -50,6 +50,14 @@ export function exists(filePath) {
   }
 }
 
+export function statIsDir(target) {
+  try {
+    return fs.statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /** 读目录下的子目录名；目录不存在返回空数组（永不抛）。 */
 export function listDirs(dir) {
   try {
@@ -109,6 +117,11 @@ function normalizeProject({ name, workspace, flowPath, metricsPath, projectPath 
   const projectData = project.ok && project.data && typeof project.data === 'object' ? project.data : null;
   const gates = normalizeGates(flowData?.gates);
   const stage = typeof flowData?.stage === 'string' ? flowData.stage : null;
+  // 项目根：`<工作区>/<项目名>` 真的存在才算（指标目录的 slug 不一定等于本地目录名）。
+  // 本地采集（git / 发布文档）与接入向导都靠它定位，所以在这里统一算一次。
+  const dir = workspace && exists(path.join(workspace, name)) && statIsDir(path.join(workspace, name))
+    ? path.join(workspace, name)
+    : null;
   return {
     name,
     title: typeof projectData?.title === 'string' && projectData.title.trim()
@@ -116,6 +129,7 @@ function normalizeProject({ name, workspace, flowPath, metricsPath, projectPath 
       : typeof flowData?.project === 'string' && flowData.project.trim()
         ? flowData.project.trim()
         : name,
+    dir,
     workspace,
     flowPath: flowPath ?? null,
     flowOk: flow.ok,
