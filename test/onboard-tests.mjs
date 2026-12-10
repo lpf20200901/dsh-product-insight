@@ -216,9 +216,17 @@ eq('repository 不是字符串/对象', githubOf({ repository: 42 }), null);
 {
   const root = workspace();
   project(root, 'alpha', { name: 'dsh-alpha' });
+  // 写没写到工作区外，拿"外面那一层的文件清单"前后对比。
+  // 不要用 `etc` 这类真实系统目录当哨兵：Linux 上 /tmp/../etc 就是 /etc，
+  // 断言会误报（v0.2.0 的 npm 发布就因此卡了一次）。
+  const outer = path.join(root, '..', '..');
+  const before = fs.readdirSync(outer).sort();
+  const legit = onboard('alpha', config(root));
+  eq('正常项目能接入', legit.ok, true);
   const outside = onboard('../../etc', config(root));
   eq('穿越名一律拒绝', outside.reason, 'not-found');
-  check('没有任何文件被写到工作区外', !fs.existsSync(path.join(root, '..', '..', 'etc')));
+  const after = fs.readdirSync(outer).sort();
+  eq('没有任何文件被写到工作区外', after.join('|'), before.join('|'));
 }
 
 /* ------------------------------------------------------------ 结果 */
