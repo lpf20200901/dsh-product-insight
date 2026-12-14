@@ -218,12 +218,25 @@ window.__ModuleLoader__.load({
       const refresh = useCallback(async () => {
         setBusy(true);
         try {
-          await fetch(REFRESH_URL, {
+          const response = await fetch(REFRESH_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: '{}',
           });
+          const body = await response.json().catch(() => null);
+          if (!response.ok || !body || body.ok === false) {
+            throw new Error((body && (body.error || body.message)) || 'HTTP ' + response.status);
+          }
+          const results = Array.isArray(body.results) ? body.results : [];
+          const failed = results.filter((item) => item && item.ok === false);
+          const reasons = failed.map((item) => (item.errors && item.errors[0]) || item.reason).filter(Boolean);
           await load(true);
+          // 采集失败/不完整要说出来：2026-12-14 配额用完时旧版只默默写脏行，人看到的是数字塌了却不知道为什么。
+          setError(
+            failed.length
+              ? '采集有失败：' + failed.map((item) => item.name).join('、') + (reasons.length ? '（' + reasons[0] + '）' : '')
+              : '',
+          );
         } catch (err) {
           setError(String((err && err.message) || err));
         } finally {

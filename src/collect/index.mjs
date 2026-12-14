@@ -76,6 +76,7 @@ async function collectOne(project, options) {
   let collected = {};
   let row = null;
   let skipped = null;
+  let noSnapshotReason = null;
   if (!hasRemote(project?.project)) {
     skipped = '未配置 project.json（没有远程渠道）';
   } else {
@@ -88,7 +89,13 @@ async function collectOne(project, options) {
         errors.push(`${provider.key}: ${error?.message ?? String(error)}`);
       }
     }
-    if (Object.keys(collected).length > 0) {
+    // 2026-12-14 真实事故：GitHub / Gitee 匿名配额用完（403）、npm 照常成功 →
+    // 旧逻辑「任一 provider 成功就写快照」把 github/gitee 的 null 写成一行"0 下载"，
+    // 面板累计取件从 3,954 塌到 0。**下载类渠道全灭时绝不写快照**，保留上一条有效数据。
+    const hasDownloadChannel = ['github.repo', 'github.releases', 'gitee.repo', 'gitee.releases'].some(
+      (key) => collected[key] !== undefined,
+    );
+    if (hasDownloadChannel) {
       row = buildRow({
         name: project.name,
         errors,
@@ -106,8 +113,12 @@ async function collectOne(project, options) {
         },
       });
       if (write !== false && project.historyPath) await appendSnapshot(project.historyPath, row);
+    } else if (Object.keys(collected).length > 0) {
+      noSnapshotReason = '下载渠道全部失败（多为 GitHub/Gitee 匿名配额），保留上一条快照';
+      errors.push(noSnapshotReason);
     } else {
-      errors.push('全部渠道都失败了，不写快照');
+      noSnapshotReason = '全部渠道都失败了，不写快照';
+      errors.push(noSnapshotReason);
     }
   }
 
@@ -117,7 +128,7 @@ async function collectOne(project, options) {
       name: project?.name ?? '?',
       ok: false,
       skipped: Boolean(skipped),
-      reason: skipped ?? '全部渠道都失败了，不写快照',
+      reason: skipped ?? noSnapshotReason ?? '全部渠道都失败了，不写快照',
       errors,
       local,
     };

@@ -350,6 +350,25 @@ try {
     eq('一个文件都没建', fs.existsSync(path.dirname(file)), false);
   }
 
+  console.log('collectProjects — 下载渠道全灭（配额 403）时不写 0 值脏行');
+  {
+    const file = path.join(root, 'metrics/quota/history.jsonl');
+    // npm 与市场条目照常成功，GitHub/Gitee 全部 403 —— 2026-12-14 真实事故形态
+    const fetchImpl = fakeFetch({
+      'registry.npmjs.org/pkg': { 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': {} }, time: {} },
+      'api.npmjs.org/downloads/point/last-day/pkg': { downloads: 3 },
+      'raw.githubusercontent.com': 'url: https://example.test/x.yml',
+    });
+    const result = await collectProjects(
+      [{ name: 'quota', project: PROJECT, historyPath: file }],
+      { fetchImpl, now },
+    );
+    const item = result.results[0];
+    eq('下载渠道全灭 → ok=false', item.ok, false);
+    check('原因写明配额/保留上一条', /下载渠道全部失败/.test(item.reason || ''));
+    eq('不写快照（文件不存在）', fs.existsSync(file), false);
+  }
+
   console.log('collectProjects — 没配远程渠道就跳过联网');
   {
     const file = path.join(root, 'metrics/local/history.jsonl');
