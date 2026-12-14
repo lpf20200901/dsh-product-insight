@@ -2,7 +2,7 @@
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
   "current": "v0.2.0",
-  "stage": "release",
+  "stage": "retro",
   "stages": [
     "propose",
     "design",
@@ -29,13 +29,12 @@
       "missing": []
     },
     "release": {
+      "passed": true,
+      "missing": []
+    },
+    "retro": {
       "passed": false,
-      "missing": [
-        "GitHub Release 附件",
-        "npm 0.2.0",
-        "Gitee 发行版",
-        "市场条目 PR"
-      ]
+      "missing": []
     }
   },
   "history": [
@@ -83,7 +82,12 @@
       "version": "v0.2.0",
       "stage": "release",
       "note": "①本地采集搬进宿主（dev-progress + PR/Release，旧 tools 脚本退役）②「立即采集」常显 ③接入向导（扫描工作区缺 flow.json/project.json 的项目，点一下补齐并补采）④市场条目 PR 自动发现；631 断言全绿，真机三项目采通"
+    },
+    {
+      "version": "v0.1.1",
+      "stage": "retro",
+      "note": "05-复盘 已写（结论：维持）。445 断言在 tag 72cfb9b 上重跑全绿；判据 4（真机滚动）未复核；本版无外部输入，且自己四渠道未同批（GitHub 12-08 16:19 / npm 12-09 09:15 晚约 17 小时 / Gitee 12-08 / 市场 12-09）"
     }
   ],
-  "updatedAt": "2026-12-10"
+  "updatedAt": "2026-12-14"
 }
