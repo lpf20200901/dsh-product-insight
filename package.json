@@ -34,7 +34,7 @@
     }
   },
   "engines": {
-    "dsh": ">=0.1.5-rc.1 <0.3.0-0",
+    "dsh": ">=0.1.5-rc.1",
     "node": ">=20"
   },
   "scripts": {
@@ -52,7 +52,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh": "^0.1.7-rc.1 || ^0.2.0-rc.1",
+    "@deepseek-ai/dsh": ">=0.1.7-rc.1",
     "@deepseek-ai/schemastery": "^3.18.2"
   },
   "peerDependenciesMeta": {
