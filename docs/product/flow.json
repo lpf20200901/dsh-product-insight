@@ -30,7 +30,8 @@
     },
     "release": {
       "passed": true,
-      "missing": []
+      "missing": [],
+      "note": "2026-12-14 核：GitHub Release v0.2.0（附件 85,640 字节，published 2026-12-10T03:52:17Z）/ Gitee 发行版 2026-12-10T11:52:49+08:00 / npm 0.2.0（registry time 2026-12-10T05:42:36Z，latest，带 provenance）/ 市场 tarball 钉 v0.2.0（PR #22156 合并 2026-12-11 00:23:50+08:00）"
     },
     "retro": {
       "passed": false,
@@ -87,6 +88,11 @@
       "version": "v0.1.1",
       "stage": "retro",
       "note": "05-复盘 已写（结论：维持）。445 断言在 tag 72cfb9b 上重跑全绿；判据 4（真机滚动）未复核；本版无外部输入，且自己四渠道未同批（GitHub 12-08 16:19 / npm 12-09 09:15 晚约 17 小时 / Gitee 12-08 / 市场 12-09）"
+    },
+    {
+      "version": "v0.2.0",
+      "stage": "retro",
+      "note": "05-复盘 已写（结论：继续·暂定；只有 12-11、12-14 两个日快照 4 天，2026-12-17 复核）。5 条判据全达成（12-14 09:00 三项目 GitHub 403、09:26 手动补全；tag 上实测 608 断言，03 写 631）；四渠道仍未同批：GitHub 12-10 11:52:17 / Gitee +32 秒 / npm +1h50m（gitHead d0fee5f ≠ tag e27e474）/ 市场 +12h31m，全齐用 12h32m；附件 85,640 字节、24 次取件（0 可核的人）、npm 周 820、star 0"
     }
   ],
   "updatedAt": "2026-12-14"
