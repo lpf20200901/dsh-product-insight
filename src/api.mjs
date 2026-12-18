@@ -15,10 +15,12 @@ import { scanCandidates } from './onboard.mjs';
 import { readHistory, latestPerDate, countForeignRows, downloadsOf, lastSnapshot } from './read-snapshot.mjs';
 import { evaluateChannels, displayVersion } from './consistency.mjs';
 import { evaluateIntegrity } from './integrity.mjs';
+import { readProductDoc } from './doc-file.mjs';
 
 export const STATE_PATH = '/dsh-product-insight/state';
 export const REFRESH_PATH = '/dsh-product-insight/refresh';
 export const ONBOARD_PATH = '/dsh-product-insight/onboard';
+export const DOC_PATH = '/dsh-product-insight/doc';
 
 function sumDownloads(row) {
   const downloads = downloadsOf(row);
@@ -299,6 +301,29 @@ export function createOnboardRoute(onboard) {
   });
 }
 
+/** 只读文档：`{name, file}`，file 是 docs/product 下的相对路径（见 doc-file.mjs）。 */
+export function createDocRoute(docOf) {
+  return guarded({
+    path: DOC_PATH,
+    run: async (body) => {
+      const name = typeof body?.name === 'string' ? body.name.trim() : '';
+      if (!name) return { ok: false, error: '缺少项目名（name）' };
+      return docOf(name, body?.file);
+    },
+  });
+}
+
+/** 按 name 找项目再读它的 docs/product 文档；找不到项目/目录都回可读错误。 */
+export function makeDocOf(deps) {
+  return (name, file) => {
+    const project = discoverProjects(deps).find((item) => item.name === name);
+    if (!project) return { ok: false, error: '找不到项目：' + name };
+    if (!project.dir) return { ok: false, error: '找不到项目目录（本地没有 ' + name + ' 这个文件夹）' };
+    const result = readProductDoc(project.dir, file);
+    return { ...result, name, title: project.title };
+  };
+}
+
 /** 注册三条路由；`effect` 负责把 disposer 挂到插件生命周期上。 */
 export function registerRoutes(webServer, handlers, effect) {
   if (!webServer || typeof webServer.register !== 'function') return [];
@@ -307,6 +332,7 @@ export function registerRoutes(webServer, handlers, effect) {
     createRefreshRoute(handlers.refresh),
     createOnboardRoute(handlers.onboard),
   ];
+  if (typeof handlers.doc === 'function') routes.push(createDocRoute(handlers.doc));
   return routes.map((route, index) => {
     const dispose = typeof effect === 'function'
       ? effect(() => webServer.register(route), `dsh-product-insight: ${route.path} route`)

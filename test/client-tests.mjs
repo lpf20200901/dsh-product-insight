@@ -241,6 +241,16 @@ ok(source.includes('匿名限额 60/小时'), '页脚要有匿名限额的小字
 ok(source.includes('pi-quota'), '横幅应有自己的样式类');
 ok(source.includes('navigator.clipboard'), '复制按钮优先用 navigator.clipboard');
 
+/* ---------------------------------------------------------------- 文档弹层（静态） */
+
+ok(source.includes("const DOC_URL = '/dsh-product-insight/doc';"), '客户端要打只读文档路由');
+ok(source.includes('onOpenDoc'), '版本文档 chip 要能触发打开文档');
+ok(source.includes('pi-chip-btn'), '版本文档 chip 要可点击');
+ok(source.includes('pi-doc-modal'), '文档弹层应有自己的样式类');
+ok(source.includes('releases/'), '版本文档路径要拼成 releases/<版本>/<文件>');
+ok(source.includes("'关闭'"), '弹层要有「关闭」按钮');
+ok(source.includes('requestDoc'), '要有文档请求函数');
+
 /* ---------------------------------------------------------------- 结果 */
 
 if (failures.length > 0) {

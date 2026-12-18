@@ -31,6 +31,7 @@ window.__ModuleLoader__.load({
     const STATE_URL = '/dsh-product-insight/state';
     const REFRESH_URL = '/dsh-product-insight/refresh';
     const ONBOARD_URL = '/dsh-product-insight/onboard';
+    const DOC_URL = '/dsh-product-insight/doc';
     const STYLE_ID = 'dsh-product-insight/page.css';
     const NS = 'dsh-product-insight';
     // 「撞限额」横幅里「复制给模型处理」要复制的那句话：粘进对话框，模型就接手配 token。
@@ -118,6 +119,14 @@ window.__ModuleLoader__.load({
       '.pi-integrity-row.is-bad .pi-integrity-icon,.pi-integrity-row.is-bad .pi-integrity-detail{color:#fca5a5}',
       '.pi-integrity-row.is-warn .pi-integrity-icon,.pi-integrity-row.is-warn .pi-integrity-detail{color:var(--pi-amber)}',
       '.pi-integrity-row.is-unknown .pi-integrity-icon{color:var(--pi-muted)}',
+      '.pi-chip-btn{cursor:pointer;font:inherit;background:transparent}',
+      '.pi-chip-btn:hover{border-color:var(--pi-cyan);color:var(--pi-cyan)}',
+      '.pi-doc-mask{position:fixed;inset:0;background:rgba(3,6,12,.62);display:flex;align-items:center;justify-content:center;z-index:60;padding:24px;box-sizing:border-box}',
+      '.pi-doc-modal{background:var(--pi-panel);border:1px solid var(--pi-border);border-radius:14px;width:min(920px,100%);max-height:88vh;display:flex;flex-direction:column;padding:16px 18px;box-sizing:border-box}',
+      '.pi-doc-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}',
+      '.pi-doc-title{font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '.pi-doc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}',
+      '.pi-doc-body{margin:0;flex:1;min-height:0;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.65 ui-monospace,Consolas,monospace;color:var(--pi-text);background:var(--pi-panel2);border:1px solid var(--pi-border);border-radius:8px;padding:12px 14px}',
     ].join('\n');
 
     let styleInjected = false;
@@ -365,7 +374,7 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    function FlowHealth({ project }) {
+    function FlowHealth({ project, onOpenDoc }) {
       const gates = Array.isArray(project.openGates) ? project.openGates : [];
       const docs = project.docs;
       return h('div', null, [
@@ -386,10 +395,20 @@ window.__ModuleLoader__.load({
         docs && docs.releases && docs.releases.length
           ? h('div', { key: 'releases' }, [
               h('div', { key: 'l', className: 'pi-tiny', style: { marginTop: 8 } }, '各版本文档'),
-              h('div', { key: 'r', className: 'pi-docs' }, docs.releases.slice(0, 6).map((release) => h('span', {
-                key: release.version,
-                className: 'pi-chip' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
-              }, release.version))),
+              h('div', { key: 'r', className: 'pi-docs' }, docs.releases.slice(0, 6).map((release) => (
+                typeof onOpenDoc === 'function'
+                  ? h('button', {
+                      key: release.version,
+                      type: 'button',
+                      title: '查看 ' + release.version + ' 的文档',
+                      className: 'pi-chip pi-chip-btn' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
+                      onClick: () => onOpenDoc(project, release),
+                    }, release.version)
+                  : h('span', {
+                      key: release.version,
+                      className: 'pi-chip' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
+                    }, release.version)
+              ))),
             ])
           : null,
       ]);
@@ -423,7 +442,7 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    function ProjectCard({ project, collect, t, defaultOpen }) {
+    function ProjectCard({ project, collect, t, defaultOpen, onOpenDoc }) {
       const [open, setOpen] = useState(defaultOpen !== false);
       const kpi = project.kpi || {};
       const latest = kpi.latestStatus;
@@ -494,7 +513,7 @@ window.__ModuleLoader__.load({
               ]),
               h('div', { key: 'flow' }, [
                 h('div', { key: 'h', className: 'pi-section-title', style: { marginBottom: 6 } }, '流程健康度'),
-                h(FlowHealth, { key: 'fh', project }),
+        h(FlowHealth, { key: 'fh', project, onOpenDoc }),
               ]),
             ]),
         h('footer', { key: 'foot', className: 'pi-foot' },
@@ -629,6 +648,52 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /* ------------------------------------------------------------ 文档预览 */
+    // 与 src/discover.mjs 的 RELEASE_DOCS 对齐：快照里只有「有没有这份」，这里映射成文件名。
+    const RELEASE_FILES = [
+      { key: 'proposal', file: '01-变更说明.md' },
+      { key: 'design', file: '02-设计与决策.md' },
+      { key: 'verify', file: '03-测试与验收.md' },
+      { key: 'release', file: '04-发布记录.md' },
+      { key: 'retro', file: '05-复盘.md' },
+    ];
+
+    function requestDoc(name, file) {
+      return fetch(DOC_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name, file }),
+      }).then((res) => res.json().then((data) => {
+        if (!res.ok) throw new Error((data && data.error) || 'HTTP ' + res.status);
+        if (!data || data.ok === false) throw new Error((data && data.error) || '读取文档失败');
+        return data;
+      }, () => { throw new Error('HTTP ' + res.status); }));
+    }
+
+    function DocModal({ view, onClose, onPick }) {
+      if (!view) return null;
+      return h('div', {
+        className: 'pi-doc-mask',
+        role: 'presentation',
+        onClick: (event) => { if (event.target === event.currentTarget) onClose(); },
+      }, h('div', { className: 'pi-doc-modal', role: 'dialog', 'aria-label': '文档预览' }, [
+        h('div', { key: 'h', className: 'pi-doc-head' }, [
+          h('div', { key: 't', className: 'pi-doc-title' }, view.title),
+          h('button', { key: 'x', type: 'button', className: 'pi-btn', onClick: onClose }, '关闭'),
+        ]),
+        view.files.length > 1
+          ? h('div', { key: 'tabs', className: 'pi-doc-tabs' }, view.files.map((file) => h('button', {
+              key: file, type: 'button',
+              className: 'pi-btn' + (file === view.file ? ' pi-btn-on' : ''),
+              onClick: () => onPick(file),
+            }, file.split('/').pop())))
+          : null,
+        view.loading ? h('div', { key: 'l', className: 'pi-tiny' }, '读取中…') : null,
+        view.error ? h('div', { key: 'e', className: 'pi-err' }, view.error) : null,
+        view.text != null ? h('pre', { key: 'c', className: 'pi-doc-body' }, view.text) : null,
+      ]));
+    }
+
     function PageInner(props) {
       const t = props && typeof props.t === 'function' ? props.t : (key) => key;
       const { state, error, loading, busy, reload, refresh, onboard } = useInsightData();
@@ -639,6 +704,35 @@ window.__ModuleLoader__.load({
       const advice = state && state.advice ? state.advice : null;
       // 候选默认收起：按钮在标题栏里，点开才展开，按钮上直接标出有几个
       const [candsOpen, setCandsOpen] = useState(false);
+      const [docView, setDocView] = useState(null);
+
+      const loadDoc = useCallback((name, file) => {
+        setDocView((prev) => (prev ? { ...prev, file, loading: true, error: null, text: null } : prev));
+        requestDoc(name, file).then((data) => {
+          setDocView((prev) => (prev && prev.name === name && prev.file === file
+            ? { ...prev, text: data.content, loading: false } : prev));
+        }).catch((err) => {
+          setDocView((prev) => (prev && prev.name === name && prev.file === file
+            ? { ...prev, error: String((err && err.message) || err), loading: false, text: null } : prev));
+        });
+      }, []);
+
+      const openReleaseDocs = useCallback((project, release) => {
+        const files = RELEASE_FILES
+          .filter((doc) => release && release.files && release.files[doc.key])
+          .map((doc) => 'releases/' + release.version + '/' + doc.file);
+        if (!files.length) return;
+        setDocView({
+          name: project.name,
+          title: project.name + ' · ' + release.version + ' 文档',
+          files,
+          file: files[0],
+          text: null,
+          error: null,
+          loading: true,
+        });
+        loadDoc(project.name, files[0]);
+      }, [loadDoc]);
 
       return h('div', { className: 'pi-root' }, h('div', { className: 'pi-wrap' }, [
         h('header', { key: 'head', className: 'pi-head' }, [
@@ -684,13 +778,19 @@ window.__ModuleLoader__.load({
               h('div', { key: 'b', className: 'pi-tiny', style: { marginTop: 6 } }, t('emptyBody')),
             ])
           : null,
-        ...projects.map((project, index) => h(ProjectCard, { key: project.name, project, collect: state && state.collect, t, defaultOpen: index === 0 })),
+        ...projects.map((project, index) => h(ProjectCard, { key: project.name, project, collect: state && state.collect, t, defaultOpen: index === 0, onOpenDoc: openReleaseDocs })),
         state && state.collect && state.collect.at
           ? h('div', { key: 'foot', className: 'pi-tiny', style: { marginTop: 4 } },
               '采集锚点 ' + state.collect.at + '（本地时间）；停机超过 20 小时会在启动后补采一次。')
           : null,
         h('div', { key: 'quota-note', className: 'pi-tiny', style: { marginTop: 4 } },
           'GitHub 匿名限额 60/小时；配置了只读 token（GITHUB_TOKEN）为 5000 次/小时。'),
+        docView ? h(DocModal, {
+          key: 'doc',
+          view: docView,
+          onClose: () => setDocView(null),
+          onPick: (file) => loadDoc(docView.name, file),
+        }) : null,
       ]));
     }
 

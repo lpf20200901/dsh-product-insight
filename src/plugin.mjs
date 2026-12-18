@@ -12,7 +12,7 @@
 
 import z from '@deepseek-ai/schemastery';
 import { discoverProjects } from './discover.mjs';
-import { buildState, compactResults, registerRoutes } from './api.mjs';
+import { buildState, compactResults, registerRoutes, makeDocOf } from './api.mjs';
 import { onboard } from './onboard.mjs';
 import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitForProjects, needsRetry } from './schedule.mjs';
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
@@ -95,6 +95,7 @@ export function apply(ctx, config = {}) {
   };
 
   const projectsNow = () => discoverProjects({ workspaces: workspaces(), metricsDir, flowFile });
+  const docOf = makeDocOf({ workspaces: workspaces(), metricsDir, flowFile });
 
   // git 路径懒解析：启动时不做探测（4 次子进程），第一次真要采集时再找一次并记住。
   let gitPath = null;
@@ -185,7 +186,7 @@ export function apply(ctx, config = {}) {
   if (injectFn) {
     try {
       injectFn(['webServer'], (forkCtx) => {
-        registerRoutes(forkCtx.webServer, { state: stateOf, refresh, onboard: onboardOne }, forkCtx?.effect?.bind(forkCtx) ?? bindEffect());
+      registerRoutes(forkCtx.webServer, { state: stateOf, refresh, onboard: onboardOne, doc: docOf }, forkCtx?.effect?.bind(forkCtx) ?? bindEffect());
       });
       declared = true;
     } catch (error) {
@@ -199,7 +200,7 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       ctx.logger?.debug?.('product-insight: 取 webServer 抛错 %o', error);
     }
-    if (webServer) registerRoutes(webServer, { state: stateOf, refresh, onboard: onboardOne }, bindEffect());
+    if (webServer) registerRoutes(webServer, { state: stateOf, refresh, onboard: onboardOne, doc: docOf }, bindEffect());
     else ctx.logger?.debug?.('product-insight: 现在拿不到 webServer，跳过面板路由');
   }
 
