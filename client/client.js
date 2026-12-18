@@ -127,6 +127,23 @@ window.__ModuleLoader__.load({
       '.pi-doc-title{font-size:14px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '.pi-doc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}',
       '.pi-doc-body{margin:0;flex:1;min-height:0;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.65 ui-monospace,Consolas,monospace;color:var(--pi-text);background:var(--pi-panel2);border:1px solid var(--pi-border);border-radius:8px;padding:12px 14px}',
+      '.pi-doc-mode{display:flex;gap:4px}',
+      '.pi-doc-md{white-space:normal;font:13px/1.75 var(--dsw-font-sans,system-ui,"Segoe UI",sans-serif)}',
+      '.pi-doc-md h1,.pi-doc-md h2,.pi-doc-md h3,.pi-doc-md h4,.pi-doc-md h5,.pi-doc-md h6{margin:.9em 0 .4em;line-height:1.35}',
+      '.pi-doc-md h1{font-size:1.45em}.pi-doc-md h2{font-size:1.25em}.pi-doc-md h3{font-size:1.1em}',
+      '.pi-doc-md h1:first-child,.pi-doc-md h2:first-child,.pi-doc-md p:first-child{margin-top:0}',
+      '.pi-doc-md p{margin:.5em 0}',
+      '.pi-doc-md ul,.pi-doc-md ol{margin:.4em 0;padding-left:1.4em}',
+      '.pi-doc-md li{margin:.2em 0}',
+      '.pi-doc-md code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:rgba(128,128,128,.16);padding:1px 4px;border-radius:4px}',
+      '.pi-doc-md pre.pi-md-code{background:rgba(0,0,0,.28);border:1px solid var(--pi-border);border-radius:6px;padding:8px 10px;overflow:auto}',
+      '.pi-doc-md pre.pi-md-code code{background:none;padding:0}',
+      '.pi-doc-md blockquote{margin:.5em 0;padding:.2em .8em;border-left:3px solid var(--pi-border);opacity:.9}',
+      '.pi-doc-md a{color:var(--pi-cyan)}',
+      '.pi-md-tablewrap{overflow:auto}',
+      '.pi-md-table{border-collapse:collapse;margin:.5em 0;font-size:.95em}',
+      '.pi-md-table th,.pi-md-table td{border:1px solid var(--pi-border);padding:4px 8px;text-align:left;vertical-align:top}',
+      '.pi-doc-md hr{border:0;border-top:1px solid var(--pi-border);margin:1em 0}',
     ].join('\n');
 
     let styleInjected = false;
@@ -670,7 +687,108 @@ window.__ModuleLoader__.load({
       }, () => { throw new Error('HTTP ' + res.status); }));
     }
 
+    /* ------------------------------------------------------------ Markdown 阅读模式 */
+    // 文档是本地可信文件，但仍然先转义再拼 HTML。只做 README / docs/product 里真的用到的语法。
+    function mdEscape(text) {
+      return String(text == null ? '' : text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function mdInline(text) {
+      const codes = [];
+      let out = String(text).replace(/`([^`]+)`/g, (m, c) => {
+        codes.push('<code>' + c + '</code>');
+        return '\u0000' + (codes.length - 1) + '\u0000';
+      });
+      out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, href) => {
+        if (!/^https?:\/\//i.test(href)) return label;
+        return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+      });
+      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+      out = out.replace(/\u0000(\d+)\u0000/g, (m, i) => codes[Number(i)] || '');
+      return out;
+    }
+    function mdToHtml(source) {
+      const lines = String(source == null ? '' : source).replace(/\r\n?/g, '\n').split('\n');
+      const html = [];
+      const blank = (s) => /^\s*$/.test(s);
+      const listRe = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+      const isTableStart = (idx) => idx + 1 < lines.length && lines[idx].indexOf('|') >= 0 &&
+        /^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/.test(lines[idx + 1]);
+      let i = 0;
+      while (i < lines.length) {
+        const line = lines[i];
+        if (blank(line)) { i += 1; continue; }
+        if (/^\s*```/.test(line)) {
+          const lang = line.trim().slice(3).trim();
+          const buf = [];
+          i += 1;
+          while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i += 1; }
+          if (i < lines.length) i += 1;
+          html.push('<pre class="pi-md-code"><code' + (lang ? ' data-lang="' + mdEscape(lang) + '"' : '') + '>' +
+            mdEscape(buf.join('\n')) + '</code></pre>');
+          continue;
+        }
+        const head = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+        if (head) {
+          const level = head[1].length;
+          html.push('<h' + level + '>' + mdInline(mdEscape(head[2])) + '</h' + level + '>');
+          i += 1;
+          continue;
+        }
+        if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { html.push('<hr>'); i += 1; continue; }
+        if (isTableStart(i)) {
+          const split = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+          const headCells = split(line);
+          i += 2;
+          const rows = [];
+          while (i < lines.length && lines[i].indexOf('|') >= 0 && !blank(lines[i])) { rows.push(split(lines[i])); i += 1; }
+          html.push('<div class="pi-md-tablewrap"><table class="pi-md-table"><thead><tr>' +
+            headCells.map((c) => '<th>' + mdInline(mdEscape(c)) + '</th>').join('') + '</tr></thead><tbody>' +
+            rows.map((r) => '<tr>' + r.map((c) => '<td>' + mdInline(mdEscape(c)) + '</td>').join('') + '</tr>').join('') +
+            '</tbody></table></div>');
+          continue;
+        }
+        if (/^\s{0,3}>\s?/.test(line)) {
+          const buf = [];
+          while (i < lines.length && /^\s{0,3}>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^\s{0,3}>\s?/, '')); i += 1; }
+          html.push('<blockquote>' + mdInline(mdEscape(buf.join(' '))) + '</blockquote>');
+          continue;
+        }
+        if (listRe.test(line)) {
+          const ordered = /^\s*\d/.test(line);
+          const items = [];
+          while (i < lines.length) {
+            const m = lines[i].match(listRe);
+            if (!m || (/^\s*\d/.test(lines[i]) !== ordered)) break;
+            let text = m[3];
+            i += 1;
+            while (i < lines.length && !blank(lines[i]) && !listRe.test(lines[i]) &&
+              !/^\s{0,3}#{1,6}\s/.test(lines[i]) && !/^\s*```/.test(lines[i])) {
+              text += ' ' + lines[i].trim();
+              i += 1;
+            }
+            items.push('<li>' + mdInline(mdEscape(text)) + '</li>');
+          }
+          const tagName = ordered ? 'ol' : 'ul';
+          html.push('<' + tagName + '>' + items.join('') + '</' + tagName + '>');
+          continue;
+        }
+        const buf = [];
+        while (i < lines.length && !blank(lines[i]) && !/^\s*```/.test(lines[i]) && !/^\s{0,3}#{1,6}\s/.test(lines[i]) &&
+          !/^\s{0,3}>\s?/.test(lines[i]) && !listRe.test(lines[i]) && !isTableStart(i) &&
+          !/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(lines[i])) {
+          buf.push(lines[i].trim());
+          i += 1;
+        }
+        if (!buf.length) { i += 1; continue; }
+        html.push('<p>' + mdInline(mdEscape(buf.join(' '))) + '</p>');
+      }
+      return html.join('');
+    }
+
     function DocModal({ view, onClose, onPick }) {
+      const [mode, setMode] = useState('read');
       if (!view) return null;
       return h('div', {
         className: 'pi-doc-mask',
@@ -679,6 +797,10 @@ window.__ModuleLoader__.load({
       }, h('div', { className: 'pi-doc-modal', role: 'dialog', 'aria-label': '文档预览' }, [
         h('div', { key: 'h', className: 'pi-doc-head' }, [
           h('div', { key: 't', className: 'pi-doc-title' }, view.title),
+          h('div', { key: 'mode', className: 'pi-doc-mode' }, [
+            h('button', { key: 'read', type: 'button', className: 'pi-btn' + (mode === 'read' ? ' pi-btn-on' : ''), 'aria-pressed': mode === 'read', onClick: () => setMode('read') }, '阅读'),
+            h('button', { key: 'raw', type: 'button', className: 'pi-btn' + (mode === 'raw' ? ' pi-btn-on' : ''), 'aria-pressed': mode === 'raw', onClick: () => setMode('raw') }, '源码'),
+          ]),
           h('button', { key: 'x', type: 'button', className: 'pi-btn', onClick: onClose }, '关闭'),
         ]),
         view.files.length > 1
@@ -690,7 +812,11 @@ window.__ModuleLoader__.load({
           : null,
         view.loading ? h('div', { key: 'l', className: 'pi-tiny' }, '读取中…') : null,
         view.error ? h('div', { key: 'e', className: 'pi-err' }, view.error) : null,
-        view.text != null ? h('pre', { key: 'c', className: 'pi-doc-body' }, view.text) : null,
+        view.text != null
+          ? (mode === 'read'
+              ? h('div', { key: 'c', className: 'pi-doc-body pi-doc-md', dangerouslySetInnerHTML: { __html: mdToHtml(view.text) } })
+              : h('pre', { key: 'c', className: 'pi-doc-body' }, view.text))
+          : null,
       ]));
     }
 

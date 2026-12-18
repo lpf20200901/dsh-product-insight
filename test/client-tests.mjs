@@ -252,6 +252,23 @@ ok(source.includes('pi-doc-modal'), '文档弹层应有自己的样式类');
 ok(source.includes("'关闭'"), '弹层要有「关闭」按钮');
 ok(source.includes('requestDoc'), '要有文档请求函数');
 
+/* ---------------------------------------------------------------- Markdown 阅读模式 */
+
+ok(source.includes('function mdToHtml(') && source.includes("'阅读'") && source.includes("'源码'"), '文档弹层要有 Markdown 阅读/源码切换');
+ok(source.includes('dangerouslySetInnerHTML') && source.includes('pi-doc-md'), '阅读模式用 dangerouslySetInnerHTML 渲染');
+
+{
+  const from = source.indexOf('function mdEscape(');
+  const to = source.indexOf('function DocModal(', from);
+  const md = new Function(source.slice(from, to) + '\nreturn { mdToHtml };')();
+  const html = md.mdToHtml('# 标题\n\n正文 **粗** 和 `code`\n\n1. 一\n2. 二\n\n```sh\necho "hi"\n```');
+  ok(html.includes('<h1>标题</h1>'), '标题渲染成 <h1>');
+  ok(html.includes('<strong>粗</strong>') && html.includes('<code>code</code>'), '粗体/行内代码渲染');
+  ok(html.includes('<ol><li>一</li><li>二</li></ol>'), '有序列表渲染');
+  ok(html.includes('echo &quot;hi&quot;'), '代码块转义且保留');
+  ok(!md.mdToHtml('<img src=x onerror=alert(1)>').includes('<img'), '危险 HTML 被转义');
+}
+
 /* ---------------------------------------------------------------- 结果 */
 
 if (failures.length > 0) {
