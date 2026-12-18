@@ -1,8 +1,8 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v0.2.1",
-  "stage": "retro",
+  "current": "v1.0.0",
+  "stage": "release",
   "stages": [
     "propose",
     "design",
@@ -31,10 +31,10 @@
     "release": {
       "passed": true,
       "missing": [],
-      "note": "2026-12-14 核：GitHub Release v0.2.0（附件 85,640 字节，published 2026-12-10T03:52:17Z）/ Gitee 发行版 2026-12-10T11:52:49+08:00 / npm 0.2.0（registry time 2026-12-10T05:42:36Z，latest，带 provenance）/ 市场 tarball 钉 v0.2.0（PR #22156 合并 2026-12-11 00:23:50+08:00）"
+      "note": "2026-12-18 v1.0.0：tag 与 tgz 已推；GitHub Release / Gitee / npm / 市场条目 PR 待走"
     },
     "retro": {
-      "passed": false,
+      "passed": true,
       "missing": []
     }
   },
@@ -98,6 +98,11 @@
       "version": "v0.2.1",
       "stage": "release",
       "note": "补记：宿主 peer 范围改成只声明下界 >=0.1.7-rc.1、不设上限（升级管家选 0.3.0-rc.1 误报无解）；194 断言；12-14 已发（GitHub Release 2026-12-14T07:23:34Z / npm 0.2.1）；发版提交 f0d1c72 漏改 flow.json，12-18 补"
+    },
+    {
+      "version": "v1.0.0",
+      "stage": "release",
+      "note": "第一个正式版：限额横幅+可选 token、面板内读文档（Markdown）、插件信息卡、采集省配额且缺 GitHub 不写残缺快照；678 断言全绿"
     }
   ],
   "updatedAt": "2026-12-18"

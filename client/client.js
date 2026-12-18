@@ -38,6 +38,15 @@ window.__ModuleLoader__.load({
     const QUOTA_PROMPT = '产品洞察撞了 GitHub 匿名限额，帮我配一个只读的 GITHUB_TOKEN（给我一步步的做法）。';
     const TOKEN_PROMPT = '产品洞察的 GITHUB_TOKEN 失效了（HTTP 401），帮我换一个只读 token，或者告诉我怎么删掉它退回匿名。';
 
+    // 「插件信息」卡（学 dsh-context）：在面板里就能看到插件名/版本、点到 GitHub 仓库。
+    // version 必须与 package.json 一致 —— client-tests 有断言钉住，发版改版本时一起改。
+    const PLUGIN_INFO = {
+      name: 'dsh-product-insight',
+      version: '1.0.0',
+      github: 'lpf20200901/dsh-product-insight',
+      slogan: '一眼看清「我的产品在四个渠道发了哪一版」· 欢迎 Star ⭐',
+    };
+
     /* ------------------------------------------------------------------ 样式 */
     // 颜色优先吃 DSH 主题 token（`--dsw-alias-*`），取不到才回落到样张的暗色赛博配色。
     // 注意：这个数组里**不许出现反引号**（模板字符串提前闭合的老坑）。
@@ -144,6 +153,16 @@ window.__ModuleLoader__.load({
       '.pi-md-table{border-collapse:collapse;margin:.5em 0;font-size:.95em}',
       '.pi-md-table th,.pi-md-table td{border:1px solid var(--pi-border);padding:4px 8px;text-align:left;vertical-align:top}',
       '.pi-doc-md hr{border:0;border-top:1px solid var(--pi-border);margin:1em 0}',
+      '.pi-info{margin-top:14px;border:1px solid var(--pi-border);border-radius:12px;background:var(--pi-panel);padding:10px 12px}',
+      '.pi-info-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}',
+      '.pi-info-title{font-weight:600;color:var(--pi-text)}',
+      '.pi-info-slogan{color:var(--pi-cyan);font-size:12px;text-decoration:none}',
+      '.pi-info-slogan:hover{text-decoration:underline}',
+      '.pi-info-row{display:flex;align-items:baseline;gap:10px;padding:2px 0;color:inherit;text-decoration:none;cursor:pointer;background:transparent;border:0;font:inherit;text-align:left}',
+      '.pi-info-row:hover .pi-info-value{text-decoration:underline}',
+      '.pi-info-label{width:64px;flex:none;color:var(--pi-muted)}',
+      '.pi-info-value{color:var(--pi-text);word-break:break-all}',
+      '.pi-info-btn{width:100%}',
     ].join('\n');
 
     let styleInjected = false;
@@ -820,6 +839,33 @@ window.__ModuleLoader__.load({
       ]));
     }
 
+    function pluginInfoCard(onOpen) {
+      var repo = 'https://github.com/' + PLUGIN_INFO.github;
+      var row = function (key, label, value, href, title) {
+        return h('a', {
+          key: key, className: 'pi-info-row', href: href, target: '_blank', rel: 'noreferrer', title: title || '',
+        }, [
+          h('span', { key: 'l', className: 'pi-info-label' }, label),
+          h('span', { key: 'v', className: 'pi-info-value' }, value),
+        ]);
+      };
+      return h('div', { key: 'plugininfo', className: 'pi-info' }, [
+        h('div', { key: 'h', className: 'pi-info-head' }, [
+          h('span', { key: 't', className: 'pi-info-title' }, '插件信息'),
+          h('a', { key: 's', className: 'pi-info-slogan', href: repo, target: '_blank', rel: 'noreferrer' }, PLUGIN_INFO.slogan),
+        ]),
+        row('name', '插件', PLUGIN_INFO.name + ' (v' + PLUGIN_INFO.version + ')', repo + '#readme', '到 GitHub 看这个插件'),
+        row('gh', 'GitHub', PLUGIN_INFO.github, repo, PLUGIN_INFO.github),
+        h('button', {
+          key: 'set', type: 'button', className: 'pi-info-row pi-info-btn',
+          onClick: function () { if (typeof onOpen === 'function') onOpen(PLUGIN_INFO.name); },
+        }, [
+          h('span', { key: 'l', className: 'pi-info-label' }, '插件设置'),
+          h('span', { key: 'v', className: 'pi-info-value' }, '打开插件设置'),
+        ]),
+      ]);
+    }
+
     function PageInner(props) {
       const t = props && typeof props.t === 'function' ? props.t : (key) => key;
       const { state, error, loading, busy, reload, refresh, onboard } = useInsightData();
@@ -911,6 +957,7 @@ window.__ModuleLoader__.load({
           : null,
         h('div', { key: 'quota-note', className: 'pi-tiny', style: { marginTop: 4 } },
           'GitHub 匿名限额 60/小时；配置了只读 token（GITHUB_TOKEN）为 5000 次/小时。'),
+        pluginInfoCard(props && props.openSettings),
         docView ? h(DocModal, {
           key: 'doc',
           view: docView,
@@ -953,7 +1000,14 @@ window.__ModuleLoader__.load({
         }
       })();
 
-      const Page = (props) => h(PageInner, props);
+      const openSettings = (name) => {
+        try {
+          const nav = typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : null;
+          if (nav && typeof nav.openBundle === 'function') { nav.openBundle(name); return true; }
+        } catch (error) { /* 门面不给这个服务时静默 */ }
+        return false;
+      };
+      const Page = (props) => h(PageInner, Object.assign({}, props, { openSettings }));
       const slot = (name, register) => {
         if (!ctx.slots || typeof ctx.slots.inject !== 'function') return;
         ctx.slots.inject(name, register);

@@ -271,6 +271,16 @@ ok(source.includes('dangerouslySetInnerHTML') && source.includes('pi-doc-md'), '
 
 /* ---------------------------------------------------------------- 结果 */
 
+/* ---------------------------------------------------------------- 插件信息卡（学 dsh-context） */
+{
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  ok(source.includes('function pluginInfoCard(') && source.includes("'插件信息'") && source.includes("'GitHub'") && source.includes("'插件设置'") && source.includes("'打开插件设置'"), '插件信息卡：有标题与三行信息（插件 / GitHub / 插件设置）');
+  ok(source.includes("name: 'dsh-product-insight'") && source.includes("version: '" + pkg.version + "'"), '插件信息卡：插件名与版本对得上 package.json');
+  ok(source.includes("github: 'lpf20200901/dsh-product-insight'") && source.includes("'https://github.com/' + PLUGIN_INFO.github"), '插件信息卡：GitHub 仓库链接正确');
+  ok(source.includes("ctx.get('pluginNavigation')") && source.includes('nav.openBundle(name)'), '插件信息卡：设置按钮走 pluginNavigation.openBundle');
+  ok(source.includes('pluginInfoCard(props && props.openSettings)') && source.includes('Object.assign({}, props, { openSettings })'), '插件信息卡：组件树里确实挂了它（带 openSettings）');
+}
+
 if (failures.length > 0) {
   console.error(`client-tests: ${passed} passed, ${failures.length} failed`);
   for (const item of failures) console.error('  - ' + item);
