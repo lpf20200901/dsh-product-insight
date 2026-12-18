@@ -42,7 +42,7 @@ function dirExists(dir) {
 }
 
 async function collectOne(project, options) {
-  const { fetchImpl, timeoutMs, now, write, exec, git } = options;
+  const { fetchImpl, timeoutMs, now, write, exec, git, githubToken } = options;
   const metricsDir = metricsDirOf(project, options);
   const errors = [];
   const local = { devProgress: null, prStatus: null };
@@ -59,28 +59,17 @@ async function collectOne(project, options) {
     }
   }
 
-  // ② PR / Release 状态：必须有 project.json 里的 github 或 prs
-  if (project?.project && hasPrConfig(project.project)) {
-    try {
-      const data = await collectPrStatus({ name: project.name, project: project.project, fetchImpl, timeoutMs, now });
-      if (write !== false && metricsDir) writePrStatus(metricsDir, data);
-      local.prStatus = { ok: data.errors.length === 0, errors: data.errors.slice(0, 5), prs: data.prs.length };
-      if (data.errors.length) errors.push(...data.errors);
-    } catch (error) {
-      errors.push(`pr-status: ${error?.message ?? String(error)}`);
-      local.prStatus = { ok: false, error: error?.message ?? String(error) };
-    }
-  }
-
   // ③ 市场指标：没配远程渠道就跳过（但 ①② 已经采到的照常算成功）
+  // 放在 ② 前面：② 的 Release 复用 ③ 已经取到的 github.releases，不再单独请求一次。
   let collected = {};
   let row = null;
   let skipped = null;
   let noSnapshotReason = null;
+  let rawGithubReleases = null;
   if (!hasRemote(project?.project)) {
     skipped = '未配置 project.json（没有远程渠道）';
   } else {
-    const providers = makeProviders({ project: project.project, fetchImpl, timeoutMs });
+    const providers = makeProviders({ project: project.project, fetchImpl, timeoutMs, githubToken });
     for (const provider of providers) {
       try {
         const data = await provider.run();
@@ -89,6 +78,7 @@ async function collectOne(project, options) {
         errors.push(`${provider.key}: ${error?.message ?? String(error)}`);
       }
     }
+    rawGithubReleases = providers.state?.rawGithubReleases ?? null;
     // 2026-12-14 真实事故：GitHub / Gitee 匿名配额用完（403）、npm 照常成功 →
     // 旧逻辑「任一 provider 成功就写快照」把 github/gitee 的 null 写成一行"0 下载"，
     // 面板累计取件从 3,954 塌到 0。**下载类渠道全灭时绝不写快照**，保留上一条有效数据。
@@ -128,6 +118,27 @@ async function collectOne(project, options) {
     } else {
       noSnapshotReason = '全部渠道都失败了，不写快照';
       errors.push(noSnapshotReason);
+    }
+  }
+
+  // ② PR / Release 状态：必须有 project.json 里的 prs
+  if (project?.project && hasPrConfig(project.project)) {
+    try {
+      const data = await collectPrStatus({
+        name: project.name,
+        project: project.project,
+        fetchImpl,
+        timeoutMs,
+        now,
+        githubToken,
+        githubReleases: rawGithubReleases,
+      });
+      if (write !== false && metricsDir) writePrStatus(metricsDir, data);
+      local.prStatus = { ok: data.errors.length === 0, errors: data.errors.slice(0, 5), prs: data.prs.length };
+      if (data.errors.length) errors.push(...data.errors);
+    } catch (error) {
+      errors.push(`pr-status: ${error?.message ?? String(error)}`);
+      local.prStatus = { ok: false, error: error?.message ?? String(error) };
     }
   }
 

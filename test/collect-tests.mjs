@@ -22,6 +22,7 @@ import {
   pinFromEntryText,
   makeProviders,
   hasRemote,
+  resolveGithubToken,
 } from '../src/collect/providers.mjs';
 import { buildRow, appendSnapshot } from '../src/collect/append.mjs';
 import { collectProjects, runExclusive, isCollecting } from '../src/collect/index.mjs';
@@ -92,7 +93,7 @@ const GOOD_FIXTURES = {
   'api.npmjs.org/downloads/point/last-week/pkg': { downloads: 50 },
   'api.npmjs.org/downloads/point/last-month/pkg': { downloads: 300 },
   'raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/o__r.yml': 'name: r\ncategory: testing\ntarball: https://github.com/o/r/releases/download/v1.3.4/r-1.3.4.tgz\n',
-  // 首选路径：GitHub contents API（raw 在冷启动时会挂住，所以 market.pin 先走这条）
+  // 回退路径：raw 不计入 GitHub API 配额（首选），冷启动偶发超时/失败才退回 contents API
   'api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/contents/data/plugins/o__r.yml': {
     encoding: 'base64',
     content: Buffer.from('name: r\ncategory: testing\ntarball: https://github.com/o/r/releases/download/v1.3.4/r-1.3.4.tgz\n', 'utf8').toString('base64'),
@@ -273,15 +274,16 @@ try {
       }
     }), fetchImpl.calls.join(' '));
     eq('请求数 = github 2 + gitee 2 + npm 4（meta + 三个下载窗口）+ 市场 1', fetchImpl.calls.length, 9);
-    check('市场走 contents API（不走 raw —— raw 冷启动会挂住）',
-      fetchImpl.calls.some((url) => url.includes('contents/data/plugins/o__r.yml')), fetchImpl.calls.join(' '));
-    check('happy path 没打 raw', !fetchImpl.calls.some((url) => url.includes('raw.githubusercontent.com')), fetchImpl.calls.join(' '));
+    check('市场先走 raw（不计入 GitHub API 配额）',
+      fetchImpl.calls.some((url) => url.includes('raw.githubusercontent.com')), fetchImpl.calls.join(' '));
+    check('happy path 没打 contents API（省 1 次配额）',
+      !fetchImpl.calls.some((url) => url.includes('contents/data/plugins/o__r.yml')), fetchImpl.calls.join(' '));
   }
 
-  console.log('collectProjects — contents API 失败时退回 raw');
+  console.log('collectProjects — raw 失败时退回 contents API');
   {
     const fixtures = { ...GOOD_FIXTURES };
-    delete fixtures['api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/contents/data/plugins/o__r.yml'];
+    delete fixtures['raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/o__r.yml'];
     const file = path.join(root, 'metrics/fallback/history.jsonl');
     const fetchImpl = fakeFetch(fixtures);
     const result = await collectProjects(
@@ -290,15 +292,16 @@ try {
     );
     const item = result.results[0];
     eq('整体成功', item.ok, true);
-    eq('市场钉版从 raw 兜底拿到', item.row.market.pin, 'v1.3.4');
+    eq('市场钉版从 contents 兜底拿到', item.row.market.pin, 'v1.3.4');
     check('raw 真的被打了一次', fetchImpl.calls.filter((url) => url.includes('raw.githubusercontent.com')).length === 1, fetchImpl.calls.join(' '));
+    check('contents 真的被打了一次', fetchImpl.calls.filter((url) => url.includes('contents/data/plugins/o__r.yml')).length === 1, fetchImpl.calls.join(' '));
   }
 
-  console.log('collectProjects — 市场条目不存在（404）不退回 raw');
+  console.log('collectProjects — 市场条目不存在（raw 404）不再打 contents API');
   {
     const fixtures = {
       ...GOOD_FIXTURES,
-      'api.github.com/repos/awesome-dsh-plugin/awesome-dsh-plugin/contents/data/plugins/o__r.yml': () => response({ message: 'Not Found' }, { status: 404 }),
+      'raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/o__r.yml': () => response('404: Not Found', { status: 404 }),
     };
     const file = path.join(root, 'metrics/missing-market/history.jsonl');
     const fetchImpl = fakeFetch(fixtures);
@@ -310,7 +313,87 @@ try {
     eq('其余渠道成功', item.ok, true);
     eq('市场留 null（不补 0）', item.row.market, null);
     check('错误说清是条目不存在', item.errors.some((line) => line.startsWith('market.pin: 市场条目不存在')), item.errors.join(' | '));
-    check('没有退回 raw（省掉一次必然超时的等待）', !fetchImpl.calls.some((url) => url.includes('raw.githubusercontent.com')), fetchImpl.calls.join(' '));
+    check('没有去打 contents API（raw 404 已确定条目不存在，不打一次也要花配额的请求）',
+      !fetchImpl.calls.some((url) => url.includes('contents/data/plugins/o__r.yml')), fetchImpl.calls.join(' '));
+  }
+
+  console.log('getJson — 403 匿名配额用尽时把重置时间写进错误');
+  {
+    const resetSeconds = Math.floor(new Date('2026-12-14T04:02:00Z').getTime() / 1000);
+    const headerMap = new Map([['x-ratelimit-remaining', '0'], ['x-ratelimit-reset', String(resetSeconds)]]);
+    const fake403 = async () => ({
+      ok: false,
+      status: 403,
+      headers: { get: (name) => headerMap.get(String(name).toLowerCase()) ?? null },
+      async json() { return {}; },
+      async text() { return ''; },
+    });
+    let message = '';
+    try { await getJson('https://api.github.com/repos/o/r', { fetchImpl: fake403 }); } catch (error) { message = error.message; }
+    check('错误里带「匿名限额已用尽」', message.includes('匿名限额已用尽'), message);
+    check('错误里带重置时间 12:02', message.includes('12:02'), message);
+    check('仍是 HTTP 403 开头（老断言不破）', message.startsWith('HTTP 403'), message);
+    const plain403 = async () => ({ ok: false, status: 403, async json() { return {}; }, async text() { return ''; } });
+    let plain = '';
+    try { await getJson('https://api.github.com/repos/o/r', { fetchImpl: plain403 }); } catch (error) { plain = error.message; }
+    eq('普通 403（没有 remaining=0）不瞎说是配额', plain, 'HTTP 403');
+  }
+
+  console.log('resolveGithubToken — 显式配置 → GITHUB_TOKEN → GH_TOKEN → 匿名');
+  eq('显式配置优先', resolveGithubToken(' cfg ', { GITHUB_TOKEN: 'env' }), 'cfg');
+  eq('没配读 GITHUB_TOKEN', resolveGithubToken('', { GITHUB_TOKEN: 'g1', GH_TOKEN: 'g2' }), 'g1');
+  eq('再退 GH_TOKEN', resolveGithubToken(undefined, { GH_TOKEN: 'g2' }), 'g2');
+  eq('都没有 → 空串（匿名）', resolveGithubToken('', {}), '');
+  eq('空白串不算配了', resolveGithubToken('   ', { GITHUB_TOKEN: 'g1' }), 'g1');
+
+  console.log('makeProviders — githubToken 只带给 api.github.com');
+  {
+    const inner = fakeFetch(GOOD_FIXTURES);
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+      seen.push({ url, headers: init?.headers ?? {} });
+      return inner(url);
+    };
+    const providers = makeProviders({
+      project: { ...PROJECT, marketUrl: `${MARKET_RAW_BASE}o__r.yml` },
+      fetchImpl,
+      githubToken: 'tok123',
+    });
+    for (const provider of providers) { try { await provider.run(); } catch { /* 有夹具，正常不会抛 */ } }
+    const ghCalls = seen.filter((call) => call.url.startsWith('https://api.github.com/'));
+    const other = seen.filter((call) => !call.url.startsWith('https://api.github.com/'));
+    check('至少打了 GitHub API', ghCalls.length >= 2);
+    check('GitHub API 请求带 Bearer token', ghCalls.every((call) => call.headers.authorization === 'Bearer tok123'), JSON.stringify(ghCalls.map((call) => call.headers)));
+    check('非 GitHub 请求不带 authorization', other.length > 0 && other.every((call) => !('authorization' in call.headers)));
+    check('raw 请求也不带 authorization', other.filter((call) => call.url.includes('raw.githubusercontent.com')).every((call) => !('authorization' in call.headers)));
+    seen.length = 0;
+    const anon = makeProviders({ project: { ...PROJECT, marketUrl: `${MARKET_RAW_BASE}o__r.yml` }, fetchImpl });
+    for (const provider of anon) { try { await provider.run(); } catch { /* 同上 */ } }
+    check('不配 token → 没有任何 authorization 头', seen.every((call) => !('authorization' in call.headers)));
+  }
+
+  console.log('collectProjects — PR status 复用同一轮 releases（省掉 per_page=5 那次）');
+  {
+    const fixtures = {
+      ...GOOD_FIXTURES,
+      'api.github.com/repos/o/r/pulls/7': {
+        title: 't', html_url: 'u', state: 'open', merged: false, mergeable_state: 'clean',
+        base: { ref: 'main' }, head: { sha: 'abcdef1234567890' }, updated_at: '2026-12-01T00:00:00Z',
+      },
+      'api.github.com/repos/o/r/commits/abcdef1234567890/check-runs': { check_runs: [] },
+    };
+    const fetchImpl = fakeFetch(fixtures);
+    const result = await collectProjects(
+      [{ name: 'prreuse', workspace: root, project: { ...PROJECT, prs: [{ label: '市场', repo: 'o/r', number: 7, version: 'v1.3.4' }] }, historyPath: path.join(root, 'metrics/prreuse/history.jsonl') }],
+      { fetchImpl, now },
+    );
+    const item = result.results[0];
+    eq('整体成功', item.ok, true);
+    check('没有错误', j(item.errors) === '[]', j(item.errors));
+    check('没有单独查 per_page=5 的 releases', !fetchImpl.calls.some((url) => url.includes('releases?per_page=5')), fetchImpl.calls.join(' '));
+    const prJson = JSON.parse(fs.readFileSync(path.join(root, 'metrics/prreuse/pr-status.json'), 'utf8'));
+    eq('pr-status 的 release 复用 ③ 的列表（v1.3.4）', prJson.release.tag, 'v1.3.4');
+    eq('pr-status 的 PR 数', prJson.prs.length, 1);
   }
 
   console.log('collectProjects — 单点失败不拖垮');

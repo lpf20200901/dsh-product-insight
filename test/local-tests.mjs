@@ -253,6 +253,35 @@ const releaseBody = [
 }
 
 {
+  // 可选 githubToken：只给 GitHub 请求加 Authorization；不给就是匿名
+  const fetchImpl = makeFetch([['/pulls/9', pullBody], ['/check-runs', checksBody], ['/releases', releaseBody]]);
+  const data = await collectPrStatus({
+    name: 'demo',
+    project: { github: 'a/b', prs: [{ label: '市场', repo: 'a/b', number: 9 }] },
+    fetchImpl,
+    githubToken: 'tok',
+  });
+  eq('带 token 不出错', data.errors, []);
+  check('每个 GitHub 请求都带 Bearer', fetchImpl.calls.length === 3 && fetchImpl.calls.every((call) => call.headers.authorization === 'Bearer tok'));
+  const anon = makeFetch([['/releases', releaseBody]]);
+  await collectPrStatus({ name: 'demo', project: { github: 'a/b' }, fetchImpl: anon });
+  check('不配 token 时没有 authorization 头', anon.calls.every((call) => !('authorization' in call.headers)));
+}
+
+{
+  // ③ 取过的 releases 传进来 → 不再单独查 /releases?per_page=5
+  const reuse = makeFetch([]);
+  const reused = await collectPrStatus({ name: 'demo', project: { github: 'a/b' }, fetchImpl: reuse, githubReleases: releaseBody });
+  eq('复用传入的 releases → v0.2.0', reused.release?.tag, 'v0.2.0');
+  eq('复用时不发任何请求', reuse.calls.length, 0);
+  eq('复用出的附件下载数', reused.release.assets[0].downloads, 7);
+  const empty = makeFetch([]);
+  const none = await collectPrStatus({ name: 'demo', project: { github: 'a/b' }, fetchImpl: empty, githubReleases: [] });
+  eq('传入空列表 → release 为 null（不再补查）', none.release, null);
+  eq('传入空列表也不发请求', empty.calls.length, 0);
+}
+
+{
   // PR 失败不能拖垮 Release
   const fetchImpl = makeFetch([
     ['/pulls/9', 404],

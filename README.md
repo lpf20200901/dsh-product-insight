@@ -100,6 +100,19 @@ dsh plugin --profile desktop add dsh-product-insight   # 社区版把 desktop �
 - **不并发**:同一时刻只跑一轮
 - 只在 DSH 运行时生效(窗口收进托盘也算在运行),所以面板永远显示「数据截至 …」
 
+### GitHub 的匿名限额与可选 token
+
+GitHub 的 REST API 不登录时**按 IP 每小时 60 次**;带 token 是 5,000 次/小时。本插件**默认不配 token 也能用**:
+市场条目先走 `raw.githubusercontent.com`(不计配额),PR 状态里的 Release 复用同一轮已经取过的列表,
+一轮 4 个项目约 26 次 GitHub 调用。
+
+如果还是撞到 403(错误里会写「匿名限额已用尽,约 HH:MM 重置」),可以配一个**只读 token**:
+
+- 在 `cordis.patch.yml` 的插件配置里加 `githubToken: <token>`,或
+- 设环境变量 `GITHUB_TOKEN` / `GH_TOKEN`(显式配置优先)
+
+token 只要能读公开仓库就行(fine-grained、0 权限也可以)。**不要把它写进仓库,也不要发到聊天里。**
+
 ## 接入工作区里的新项目
 
 面板顶部会列出「**可接入的项目**」:工作区里任何一个有 `package.json`、但还没进面板的目录。每一行给两个按钮:

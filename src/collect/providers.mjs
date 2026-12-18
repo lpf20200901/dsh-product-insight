@@ -16,6 +16,37 @@ export const ALLOWED_HOSTS = [
 
 export const MARKET_RAW_BASE = 'https://raw.githubusercontent.com/awesome-dsh-plugin/awesome-dsh-plugin/main/data/plugins/';
 
+/**
+ * GitHub 的 403 大多不是"没权限"，而是匿名配额 60 次/小时用光了。
+ * 把重置时间直接写进错误里（响应头 `x-ratelimit-remaining: 0` + `x-ratelimit-reset`），
+ * 不然面板上只剩一句「HTTP 403」，看得出是限流、看不出什么时候好。
+ */
+function quotaNote(response) {
+  if (response?.status !== 403) return '';
+  let remaining = null;
+  let reset = null;
+  try {
+    remaining = response.headers?.get?.('x-ratelimit-remaining') ?? null;
+    reset = response.headers?.get?.('x-ratelimit-reset') ?? null;
+  } catch {
+    return '';
+  }
+  if (String(remaining) !== '0' || !reset) return '';
+  const at = new Date(Number(reset) * 1000);
+  if (Number.isNaN(at.getTime())) return '';
+  const hhmm = at.toLocaleTimeString('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false });
+  return `（匿名限额已用尽，约 ${hhmm} 重置）`;
+}
+
+/**
+ * 可选 GitHub token 的解析顺序：显式配置 → `GITHUB_TOKEN` → `GH_TOKEN` → ''（匿名）。
+ * 空串 = 没配，请求里不带 Authorization。**token 绝不写进仓库/打包产物**。
+ */
+export function resolveGithubToken(configured, env = process.env) {
+  const pick = (value) => (typeof value === 'string' ? value.trim() : '');
+  return pick(configured) || pick(env?.GITHUB_TOKEN) || pick(env?.GH_TOKEN) || '';
+}
+
 /** 市场条目地址：显式配置优先，否则按「owner__repo.yml」拼。 */
 export function marketEntryUrl(project) {
   if (!project || typeof project !== 'object') return null;
@@ -56,7 +87,7 @@ export async function getJson(url, options = {}) {
     },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!response || !response.ok) throw new Error(`HTTP ${response?.status ?? '???'}`);
+  if (!response || !response.ok) throw new Error(`HTTP ${response?.status ?? '???'}${quotaNote(response)}`);
   return response.json();
 }
 
@@ -91,14 +122,21 @@ export function pinFromEntryText(text) {
 /**
  * 读市场条目原文。
  *
- * 为什么不用单一路径：`raw.githubusercontent.com` 在本机实测**冷启动会挂住**
- * （第一次请求 10s 不返回，之后才快）——只走 raw 会让市场钉版经常性地变成"未知"。
- * 所以先走 GitHub contents API（同一台机器上稳定），失败再退回 raw 并重试一次。
+ * 首选 `raw.githubusercontent.com`：**不计入 GitHub API 的 60 次/小时匿名配额**，
+ * 一轮 4 个项目能省 4 次。raw 失败（冷启动偶发挂住 / 超时）才退回 contents API。
+ * raw 返回 404 = 条目确实不存在 → 直接说「市场条目不存在」，不再打 contents
+ * （contents 的 404 要花配额，而且肯定也是 404）。
  * 两条路径都在白名单内，且都是公开只读 GET。
  */
 async function readMarketEntry(entryUrl, opts) {
   const raw = /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\/(.+?)(?:\?.*)?$/.exec(entryUrl);
   let lastError = null;
+  try {
+    return await getText(entryUrl, opts);
+  } catch (error) {
+    if (String(error?.message ?? '').includes('HTTP 404')) throw new Error('市场条目不存在（HTTP 404）');
+    lastError = error;
+  }
   if (raw) {
     const [, owner, repo, ref, path] = raw;
     const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}?ref=${ref}`;
@@ -108,15 +146,7 @@ async function readMarketEntry(entryUrl, opts) {
       if (content) return Buffer.from(content, 'base64').toString('utf8');
       lastError = new Error('GitHub contents 没给 content');
     } catch (error) {
-      // 404 = 条目确实不存在（还没被市场收录）。此时的 raw 一定也没有，别再等它超时。
       if (String(error?.message ?? '').includes('HTTP 404')) throw new Error('市场条目不存在（HTTP 404）');
-      lastError = error;
-    }
-  }
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      return await getText(entryUrl, opts);
-    } catch (error) {
       lastError = error;
     }
   }
@@ -127,12 +157,18 @@ async function readMarketEntry(entryUrl, opts) {
  * 造一组 provider。每个 provider 返回 `{ label, run }`；
  * `run()` 成功返回归一化数据，失败抛错（编排层负责转成一条 `errors[]`）。
  */
-export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs = 30000 } = {}) {
+export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs = 30000, githubToken = '' } = {}) {
   const repo = typeof project?.github === 'string' ? project.github.trim() : '';
   const gitee = typeof project?.gitee === 'string' ? project.gitee.trim() : '';
   const npm = typeof project?.npm === 'string' ? project.npm.trim() : '';
   const entryUrl = marketEntryUrl(project);
   const opts = { fetchImpl, timeoutMs };
+  // 带 Authorization 的只有 api.github.com 的请求（repo / releases / contents）。
+  // 绝不能顺手带给 Gitee / npm —— 那是把 token 递给第三方的服务器。
+  const token = typeof githubToken === 'string' ? githubToken.trim() : '';
+  const ghOpts = token ? { ...opts, headers: { authorization: `Bearer ${token}` } } : opts;
+  // ③ 取回来的原始 releases 列表，留给 ② 的 latestRelease 复用（同一份数据不取两次）。
+  const state = { rawGithubReleases: null };
   const list = [];
 
   if (repo) {
@@ -140,7 +176,7 @@ export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs
       key: 'github.repo',
       label: 'GitHub 仓库',
       run: async () => {
-        const data = await getJson(`https://api.github.com/repos/${repo}`, opts);
+        const data = await getJson(`https://api.github.com/repos/${repo}`, ghOpts);
         return {
           stars: num(data?.stargazers_count),
           forks: num(data?.forks_count),
@@ -154,7 +190,8 @@ export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs
       key: 'github.releases',
       label: 'GitHub Release',
       run: async () => {
-        const data = await getJson(`https://api.github.com/repos/${repo}/releases?per_page=30`, opts);
+        const data = await getJson(`https://api.github.com/repos/${repo}/releases?per_page=30`, ghOpts);
+        state.rawGithubReleases = Array.isArray(data) ? data : [];
         if (!Array.isArray(data)) return {};
         const releases = {};
         for (const item of data) {
@@ -242,13 +279,13 @@ export function makeProviders({ project, fetchImpl = globalThis.fetch, timeoutMs
       key: 'market.pin',
       label: '市场条目',
       run: async () => {
-        const text = await readMarketEntry(entryUrl, opts);
+        const text = await readMarketEntry(entryUrl, ghOpts);
         return { pin: pinFromEntryText(text), entryUrl };
       },
     });
   }
 
-  return list;
+  return Object.assign(list, { state });
 }
 
 /** 这个项目有没有配置任何远程渠道（没有就跳过联网）。 */

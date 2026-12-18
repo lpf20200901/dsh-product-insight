@@ -274,6 +274,7 @@ async function githubJson(url, options) {
     headers: {
       accept: 'application/vnd.github+json',
       'user-agent': 'dsh-product-insight',
+      ...(options.githubToken ? { authorization: `Bearer ${options.githubToken}` } : {}),
     },
   });
 }
@@ -314,10 +315,9 @@ async function onePull(spec, options) {
   };
 }
 
-async function latestRelease(repo, options) {
-  const list = await githubJson(`/repos/${repo}/releases?per_page=5`, options);
-  const rows = Array.isArray(list) ? list : [];
-  const release = rows.find((item) => !item.draft && !item.prerelease) || rows[0];
+function releaseFromRows(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const release = list.find((item) => !item.draft && !item.prerelease) || list[0];
   if (!release) return null;
   return {
     tag: release.tag_name,
@@ -330,6 +330,11 @@ async function latestRelease(repo, options) {
       downloads: asset.download_count,
     })),
   };
+}
+
+async function latestRelease(repo, options) {
+  const list = await githubJson(`/repos/${repo}/releases?per_page=5`, options);
+  return releaseFromRows(list);
 }
 
 /* ------------------------------------------------------- 市场条目 PR 自动发现 */
@@ -427,7 +432,11 @@ export async function collectPrStatus(options = {}) {
   let release = null;
   if (repo) {
     try {
-      release = await latestRelease(repo, options);
+      // ③ 的 github.releases 已经取过同一份列表（per_page=30）→ 直接复用，省掉一次请求。
+      // 没给（例如单独调用 collectPrStatus）才自己查 per_page=5 的那次。
+      release = Array.isArray(options.githubReleases)
+        ? releaseFromRows(options.githubReleases)
+        : await latestRelease(repo, options);
     } catch (error) {
       errors.push(`Release (${repo}): ${error?.message ?? String(error)}`);
     }

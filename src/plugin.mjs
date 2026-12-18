@@ -18,7 +18,7 @@ import { nextRunAt, normalizeAt, shouldCatchUp, delayUntil, selectCatchUp, waitF
 import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs';
 import { findGit, runCommand } from './collect/local.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
-import { hasRemote } from './collect/providers.mjs';
+import { hasRemote, resolveGithubToken } from './collect/providers.mjs';
 
 export const name = 'product-insight';
 
@@ -38,6 +38,12 @@ export const Config = z.object({
   }),
   // 单次请求超时：npm downloads 接口在慢网下能到 17s+，20s 会偶发超时，留 30s 余量。
   requestTimeoutMs: z.number().default(30000),
+  /**
+   * 可选：GitHub 只读 token（fine-grained、0 权限即可）。
+   * 不配走匿名 60 次/小时；配了变 5,000 次/小时（撞限额了再配，不是人人必填）。
+   * 留空时依次读环境变量 GITHUB_TOKEN / GH_TOKEN。**绝不写进仓库/打包产物。**
+   */
+  githubToken: z.string().default(''),
 });
 
 function expandUser(value) {
@@ -55,6 +61,7 @@ export function apply(ctx, config = {}) {
   const metricsDir = typeof settings.metricsDir === 'string' && settings.metricsDir.trim() ? settings.metricsDir.trim() : 'metrics';
   const flowFile = typeof settings.flowFile === 'string' && settings.flowFile.trim() ? settings.flowFile.trim() : 'docs/product/flow.json';
   const timeoutMs = Number.isFinite(settings.requestTimeoutMs) && settings.requestTimeoutMs > 0 ? settings.requestTimeoutMs : 30000;
+  const githubToken = resolveGithubToken(settings.githubToken);
   const collectEnabled = settings.collect?.enabled !== false;
   const at = normalizeAt(settings.collect?.at ?? '09:00');
   const catchUpHours = Number.isFinite(settings.collect?.catchUpHours) ? settings.collect.catchUpHours : 20;
@@ -131,6 +138,7 @@ export function apply(ctx, config = {}) {
         timeoutMs,
         exec: runCommand,
         git: git(),
+        githubToken,
       }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
@@ -213,6 +221,7 @@ export function apply(ctx, config = {}) {
         timeoutMs,
         exec: runCommand,
         git: git(),
+        githubToken,
       }));
       status.lastRunAt = summary.ranAt;
       status.lastResults = summary.results;
