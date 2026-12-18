@@ -369,6 +369,26 @@ try {
     eq('不写快照（文件不存在）', fs.existsSync(file), false);
   }
 
+  console.log('collectProjects — GitHub 全灭但 Gitee/npm 成功时也不写（2026-12-18 升级管家空数据事故）');
+  {
+    const file = path.join(root, 'metrics/gh-missing/history.jsonl');
+    const fetchImpl = fakeFetch({
+      'gitee.com/api/v5/repos/o/r': { stargazers_count: 1, forks_count: 0, watchers_count: 1, open_issues_count: 0 },
+      'gitee.com/api/v5/repos/o/r/releases': [{ tag_name: 'v1.0.0', assets: [] }],
+      'registry.npmjs.org/pkg': { 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': {} }, time: {} },
+      'api.npmjs.org/downloads/point/last-day/pkg': { downloads: 3 },
+      'raw.githubusercontent.com': 'url: https://example.test/x.yml',
+    });
+    const result = await collectProjects(
+      [{ name: 'gh-missing', project: PROJECT, historyPath: file }],
+      { fetchImpl, now },
+    );
+    const item = result.results[0];
+    eq('没有 GitHub 数据 → ok=false', item.ok, false);
+    check('原因写明 GitHub 渠道失败', /GitHub 渠道失败/.test(item.reason || ''), item.reason);
+    eq('不写快照（文件不存在）', fs.existsSync(file), false);
+  }
+
   console.log('collectProjects — 没配远程渠道就跳过联网');
   {
     const file = path.join(root, 'metrics/local/history.jsonl');

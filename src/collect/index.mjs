@@ -95,7 +95,13 @@ async function collectOne(project, options) {
     const hasDownloadChannel = ['github.repo', 'github.releases', 'gitee.repo', 'gitee.releases'].some(
       (key) => collected[key] !== undefined,
     );
-    if (hasDownloadChannel) {
+    // 2026-12-18 真实事故：匿名配额 60/h 在一次 4 项目的采集里用光，排在最后的 dsh-upgrade-steward
+    // 三个 GitHub provider 全 403，而 Gitee 成功（下载数恒 0）→ 「任一渠道成功」的守卫放行了
+    // 一条 github 为 null 的快照，面板里它的 GitHub 数据全空。**配了 GitHub 的项目，GitHub 没采到就不写快照。**
+    const needsGithub = Boolean(typeof project?.project?.github === 'string' && project.project.github.trim());
+    const githubOk = collected['github.repo'] !== undefined && collected['github.releases'] !== undefined;
+    const githubMissing = needsGithub && !githubOk;
+    if (hasDownloadChannel && !githubMissing) {
       row = buildRow({
         name: project.name,
         errors,
@@ -113,6 +119,9 @@ async function collectOne(project, options) {
         },
       });
       if (write !== false && project.historyPath) await appendSnapshot(project.historyPath, row);
+    } else if (githubMissing && hasDownloadChannel) {
+      noSnapshotReason = 'GitHub 渠道失败（多为匿名配额 403），保留上一条快照';
+      errors.push(noSnapshotReason);
     } else if (Object.keys(collected).length > 0) {
       noSnapshotReason = '下载渠道全部失败（多为 GitHub/Gitee 匿名配额），保留上一条快照';
       errors.push(noSnapshotReason);
