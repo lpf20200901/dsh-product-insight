@@ -1,7 +1,7 @@
 /**
  * api.mjs 的可序列化摘要（compactResults）—— 面板只该看到"哪个项目、成没成、错在哪"。
  */
-import { compactResults, createOnboardRoute, registerRoutes, ONBOARD_PATH, STATE_PATH, REFRESH_PATH } from '../src/api.mjs';
+import { compactResults, createOnboardRoute, registerRoutes, quotaAdviceOf, ONBOARD_PATH, STATE_PATH, REFRESH_PATH } from '../src/api.mjs';
 
 let passed = 0;
 const failures = [];
@@ -72,6 +72,35 @@ eq('多项目保序', compactResults([
 // 结果必须是可 JSON 序列化的纯数据（/state 直接 JSON.stringify）
 const roundTrip = JSON.parse(JSON.stringify(compactResults([{ name: 'n', ok: true, errors: [] }])));
 eq('可 JSON 往返', roundTrip, [{ name: 'n', ok: true, skipped: false, errors: [] }]);
+
+// ---------------------------------------------------------------- 撞限额横幅判定
+
+eq('没错误 → null', quotaAdviceOf([], { lastResults: [] }), null);
+eq('匿名限额（内存里的采集结果）', quotaAdviceOf([], {
+  lastResults: [{ name: 'a', errors: ['github.repo: HTTP 403（匿名限额已用尽，约 11:30 重置）'] }],
+}), { kind: 'quota', reset: '11:30' });
+eq('匿名限额（落盘的 history.errors 也看）', quotaAdviceOf([
+  { history: { errors: ['github.releases: HTTP 403（匿名限额已用尽，约 09:05 重置）'] } },
+], null), { kind: 'quota', reset: '09:05' });
+eq('有「匿名限额已用尽」但没写重置时间 → 无 reset', quotaAdviceOf([
+  { history: { errors: ['匿名限额已用尽'] } },
+], null), { kind: 'quota' });
+eq('401 → token 失效', quotaAdviceOf([], {
+  lastResults: [{ errors: ['github.repo: HTTP 401'] }],
+}), { kind: 'token' });
+eq('401 优先于限额', quotaAdviceOf([], {
+  lastResults: [{ errors: ['HTTP 403（匿名限额已用尽，约 10:00 重置）', 'github.repo: HTTP 401'] }],
+}), { kind: 'token' });
+eq('lastError 里带限额也算', quotaAdviceOf([], {
+  lastError: 'github.repo: HTTP 403（匿名限额已用尽，约 12:00 重置）',
+}), { kind: 'quota', reset: '12:00' });
+eq('普通错误不触发', quotaAdviceOf([
+  { history: { errors: ['github.repo: HTTP 500'] } },
+], { lastError: '网络错误', lastResults: [{ errors: ['npm: timeout'] }] }), null);
+eq('异常输入不抛', quotaAdviceOf(null, null), null);
+eq('可 JSON 往返', JSON.parse(JSON.stringify(quotaAdviceOf([], {
+  lastResults: [{ errors: ['HTTP 403（匿名限额已用尽，约 08:00 重置）'] }],
+}))), { kind: 'quota', reset: '08:00' });
 
 // ---------------------------------------------------------------- 接入向导路由
 

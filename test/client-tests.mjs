@@ -228,6 +228,19 @@ ok(source.includes('建 flow.json'), '候选行要给「建 flow.json」按钮')
 ok(source.includes('建 project.json'), '候选行要给「建 project.json」按钮');
 ok(/onboard\s*\(/.test(source), 'useInsightData 要暴露 onboard 动作');
 
+/* ---------------------------------------------------------------- 撞限额横幅（静态） */
+
+ok(source.includes('state.advice'), '页面要读后端给的 state.advice');
+ok(source.includes('复制给模型处理'), '横幅要有「复制给模型处理」按钮');
+ok(source.includes('怎么配'), '横幅要有「怎么配」展开');
+ok(source.includes('GitHub 匿名额度用完了'), '横幅要说明匿名额度用完了');
+ok(source.includes('HTTP 401'), '横幅要覆盖 token 失效（401）');
+ok(source.includes('setx GITHUB_TOKEN'), '展开步骤里要有 setx 命令');
+ok(source.includes('帮我配一个只读的 GITHUB_TOKEN'), '「复制给模型处理」要复制一句能直接粘给模型的话');
+ok(source.includes('匿名限额 60/小时'), '页脚要有匿名限额的小字');
+ok(source.includes('pi-quota'), '横幅应有自己的样式类');
+ok(source.includes('navigator.clipboard'), '复制按钮优先用 navigator.clipboard');
+
 /* ---------------------------------------------------------------- 结果 */
 
 if (failures.length > 0) {

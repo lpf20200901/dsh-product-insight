@@ -124,6 +124,33 @@ async function projectState(project, options) {
 }
 
 /**
+ * 撞限额时面板顶部那条横幅的判定（客户端只管照着 kind 渲染）。
+ * 两类可操作失败：匿名配额用尽（403 + remaining 0）与 token 失效（401）。
+ * 证据可能来自两处：刚跑完的 collect.lastResults（内存里，重启就没），
+ * 或上一行 history.errors（落盘、重启仍在）。两处都看。
+ */
+export function quotaAdviceOf(projects, collect) {
+  const texts = [];
+  const results = collect && Array.isArray(collect.lastResults) ? collect.lastResults : [];
+  for (const item of results) {
+    if (!item || !Array.isArray(item.errors)) continue;
+    for (const error of item.errors) texts.push(String(error));
+  }
+  for (const project of Array.isArray(projects) ? projects : []) {
+    const errors = project && project.history && Array.isArray(project.history.errors)
+      ? project.history.errors : [];
+    for (const error of errors) texts.push(String(error));
+  }
+  if (collect && typeof collect.lastError === 'string') texts.push(collect.lastError);
+  const blob = texts.join('\n');
+  if (/HTTP 401\b/.test(blob)) return { kind: 'token' };
+  const match = blob.match(/匿名限额已用尽，约\s*(\d{1,2}:\d{2})\s*重置/);
+  if (match) return { kind: 'quota', reset: match[1] };
+  if (/匿名限额已用尽/.test(blob)) return { kind: 'quota' };
+  return null;
+}
+
+/**
  * @param {{workspaces:string[], metricsDir?:string, flowFile?:string, collect?:object,
  *          now?:Date, trendLimit?:number}} options
  */
@@ -151,6 +178,7 @@ export async function buildState(options = {}) {
     generatedAt: now.toISOString(),
     workspaces: options.workspaces ?? [],
     collect: options.collect ?? null,
+    advice: quotaAdviceOf(states, options.collect),
     projectsRoot: options.workspaces?.[0] ?? null,
     // 接入向导：有 package.json、但还缺 flow.json 或 metrics 配置的项目。
     // 放在 /state 里而不是单独一条路由：面板第一屏就要能直接给"怎么接"的入口。

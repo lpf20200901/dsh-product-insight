@@ -33,6 +33,9 @@ window.__ModuleLoader__.load({
     const ONBOARD_URL = '/dsh-product-insight/onboard';
     const STYLE_ID = 'dsh-product-insight/page.css';
     const NS = 'dsh-product-insight';
+    // 「撞限额」横幅里「复制给模型处理」要复制的那句话：粘进对话框，模型就接手配 token。
+    const QUOTA_PROMPT = '产品洞察撞了 GitHub 匿名限额，帮我配一个只读的 GITHUB_TOKEN（给我一步步的做法）。';
+    const TOKEN_PROMPT = '产品洞察的 GITHUB_TOKEN 失效了（HTTP 401），帮我换一个只读 token，或者告诉我怎么删掉它退回匿名。';
 
     /* ------------------------------------------------------------------ 样式 */
     // 颜色优先吃 DSH 主题 token（`--dsw-alias-*`），取不到才回落到样张的暗色赛博配色。
@@ -84,6 +87,10 @@ window.__ModuleLoader__.load({
       '.pi-empty{border:1px dashed var(--pi-border);border-radius:10px;padding:16px;color:var(--pi-muted);font-size:12px}',
       '.pi-err{border:1px solid rgba(248,113,113,.35);background:rgba(248,113,113,.08);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12px}',
       '.pi-warn{border:1px solid rgba(251,191,36,.3);background:rgba(251,191,36,.07);border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12px}',
+      '.pi-quota{border:1px solid rgba(251,191,36,.45);background:rgba(251,191,36,.08);border-radius:10px;padding:12px 14px;margin-bottom:12px;font-size:12px}',
+      '.pi-quota-title{font-weight:600;font-size:13px;margin-bottom:4px}',
+      '.pi-quota-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}',
+      '.pi-quota-steps{margin-top:8px;color:var(--pi-muted);line-height:1.9;word-break:break-all}',
       '.pi-chart{width:100%;height:168px;display:block;overflow:visible}',
       '.pi-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:18px;padding:16px 18px}',
       '@media (max-width:900px){.pi-grid{grid-template-columns:minmax(0,1fr)}}',
@@ -546,6 +553,82 @@ window.__ModuleLoader__.load({
       ]);
     }
 
+    /* ------------------------------------------------------------ 撞限额横幅 */
+    // 平时不出现；只有后端 state.advice 说撞了限额 / token 失效才渲染。
+    function fallbackCopy(text) {
+      try {
+        if (typeof document === 'undefined' || !document.body) return false;
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+        document.body.removeChild(area);
+        return Boolean(ok);
+      } catch (error) {
+        return false;
+      }
+    }
+
+    function copyTextToClipboard(text) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          return Promise.resolve(navigator.clipboard.writeText(text)).then(() => true, () => fallbackCopy(text));
+        }
+      } catch (error) {
+        /* 掉到兜底 */
+      }
+      return Promise.resolve(fallbackCopy(text));
+    }
+
+    function QuotaBanner({ advice }) {
+      const kind = advice && advice.kind === 'token' ? 'token' : 'quota';
+      const [copied, setCopied] = useState('');
+      const [showHow, setShowHow] = useState(false);
+      const prompt = kind === 'token' ? TOKEN_PROMPT : QUOTA_PROMPT;
+      const title = kind === 'token'
+        ? 'GitHub token 用不了了（HTTP 401）'
+        : 'GitHub 匿名额度用完了' + (advice && advice.reset ? '（约 ' + advice.reset + ' 自动恢复）' : '');
+      const body = kind === 'token'
+        ? '这一轮的 GitHub 数字保留的是旧快照，其他渠道照常。换一个 token 覆盖 GITHUB_TOKEN，或者把它删掉、退回匿名。'
+        : '这一轮的 GitHub 数字保留的是旧快照，其他渠道照常。想彻底摆脱：配一个可选的只读 token（配额 60 → 5000 次/小时）。';
+      const steps = kind === 'token'
+        ? [
+            '1. 新建一个只读 token：https://github.com/settings/personal-access-tokens/new （Repository access 选 Public repositories，Permissions 留空）',
+            '2. PowerShell 里跑：setx GITHUB_TOKEN "github_pat_..."（换成新 token）',
+            '3. 完全退出 DSH 再重开。想回退匿名：删掉 GITHUB_TOKEN 环境变量后重启。',
+          ]
+        : [
+            '1. 打开 https://github.com/settings/personal-access-tokens/new 建一个 fine-grained token（Repository access 选 Public repositories，Permissions 留空）',
+            '2. PowerShell 里跑：setx GITHUB_TOKEN "github_pat_..."（换成你的 token）',
+            '3. 完全退出 DSH 再重开。',
+          ];
+      return h('div', { className: 'pi-quota' }, [
+        h('div', { key: 't', className: 'pi-quota-title' }, title),
+        h('div', { key: 'b', className: 'pi-quota-body' }, body),
+        h('div', { key: 'a', className: 'pi-quota-actions' }, [
+          h('button', {
+            key: 'copy',
+            className: 'pi-btn',
+            onClick: () => {
+              copyTextToClipboard(prompt).then((ok) => setCopied(ok ? '已复制，粘进对话框发给模型' : '复制失败，请点「怎么配」照着做'));
+            },
+          }, copied || '复制给模型处理'),
+          h('button', {
+            key: 'how',
+            className: 'pi-btn' + (showHow ? ' pi-btn-on' : ''),
+            'aria-expanded': showHow,
+            onClick: () => setShowHow((value) => !value),
+          }, showHow ? '收起做法' : '怎么配'),
+        ]),
+        showHow ? h('div', { key: 's', className: 'pi-quota-steps' }, steps.map((line, index) =>
+          h('div', { key: 'l' + index }, line))) : null,
+      ]);
+    }
+
     function PageInner(props) {
       const t = props && typeof props.t === 'function' ? props.t : (key) => key;
       const { state, error, loading, busy, reload, refresh, onboard } = useInsightData();
@@ -553,6 +636,7 @@ window.__ModuleLoader__.load({
 
       const projects = state && Array.isArray(state.projects) ? state.projects : [];
       const candidates = state && Array.isArray(state.candidates) ? state.candidates : [];
+      const advice = state && state.advice ? state.advice : null;
       // 候选默认收起：按钮在标题栏里，点开才展开，按钮上直接标出有几个
       const [candsOpen, setCandsOpen] = useState(false);
 
@@ -576,7 +660,10 @@ window.__ModuleLoader__.load({
             h('button', { key: 'reload', className: 'pi-btn', disabled: loading, onClick: reload }, loading ? '加载中…' : '刷新视图'),
           ]),
         ]),
-        error ? h('div', { key: 'err', className: 'pi-err' }, '读取本地视图失败：' + error + '（点「刷新视图」重试；已缓存的数据仍在）') : null,
+        advice ? h(QuotaBanner, { key: 'quota', advice }) : null,
+        error ? h('div', { key: 'err', className: 'pi-err' }, String(error).startsWith('采集有失败')
+          ? error
+          : '读取本地视图失败：' + error + '（点「刷新视图」重试；已缓存的数据仍在）') : null,
         state && state.collect && state.collect.lastError
           ? h('div', { key: 'lerr', className: 'pi-warn' }, '上次自动采集失败：' + state.collect.lastError)
           : null,
@@ -602,6 +689,8 @@ window.__ModuleLoader__.load({
           ? h('div', { key: 'foot', className: 'pi-tiny', style: { marginTop: 4 } },
               '采集锚点 ' + state.collect.at + '（本地时间）；停机超过 20 小时会在启动后补采一次。')
           : null,
+        h('div', { key: 'quota-note', className: 'pi-tiny', style: { marginTop: 4 } },
+          'GitHub 匿名限额 60/小时；配置了只读 token（GITHUB_TOKEN）为 5000 次/小时。'),
       ]));
     }
 
