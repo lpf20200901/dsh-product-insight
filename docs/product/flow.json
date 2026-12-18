@@ -1,7 +1,7 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v0.2.0",
+  "current": "v0.2.1",
   "stage": "retro",
   "stages": [
     "propose",
@@ -93,7 +93,12 @@
       "version": "v0.2.0",
       "stage": "retro",
       "note": "05-复盘 已写（结论：继续·暂定；只有 12-11、12-14 两个日快照 4 天，2026-12-17 复核）。5 条判据全达成（12-14 09:00 三项目 GitHub 403、09:26 手动补全；tag 上实测 608 断言，03 写 631）；四渠道仍未同批：GitHub 12-10 11:52:17 / Gitee +32 秒 / npm +1h50m（gitHead d0fee5f ≠ tag e27e474）/ 市场 +12h31m，全齐用 12h32m；附件 85,640 字节、24 次取件（0 可核的人）、npm 周 820、star 0"
+    },
+    {
+      "version": "v0.2.1",
+      "stage": "release",
+      "note": "补记：宿主 peer 范围改成只声明下界 >=0.1.7-rc.1、不设上限（升级管家选 0.3.0-rc.1 误报无解）；194 断言；12-14 已发（GitHub Release 2026-12-14T07:23:34Z / npm 0.2.1）；发版提交 f0d1c72 漏改 flow.json，12-18 补"
     }
   ],
-  "updatedAt": "2026-12-14"
+  "updatedAt": "2026-12-18"
 }
