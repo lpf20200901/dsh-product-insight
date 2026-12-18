@@ -95,7 +95,9 @@ export function apply(ctx, config = {}) {
   };
 
   const projectsNow = () => discoverProjects({ workspaces: workspaces(), metricsDir, flowFile });
-  const docOf = makeDocOf({ workspaces: workspaces(), metricsDir, flowFile });
+  // workspaces() 在 apply 那一刻可能还是空（宿主注册表尚未就绪）。文档请求必须现取，否则
+  // 路由会拿着空的 workspaces 去 discoverProjects，永远「找不到项目」。
+  const docOf = (name, file) => makeDocOf({ workspaces: workspaces(), metricsDir, flowFile })(name, file);
 
   // git 路径懒解析：启动时不做探测（4 次子进程），第一次真要采集时再找一次并记住。
   let gitPath = null;

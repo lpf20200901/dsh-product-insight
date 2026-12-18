@@ -336,12 +336,19 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    function ChannelTable({ project }) {
+    function ChannelTable({ project, onOpenDoc }) {
       const rows = project.channels && Array.isArray(project.channels.rows) ? project.channels.rows : [];
       if (!rows.length) {
         return h('div', { className: 'pi-empty' }, '还没有任何发布记录：等第一次采集完成，或先给项目建 metrics 快照。');
       }
       const visible = rows.slice(0, 8);
+      const releaseDocs = (row) => {
+        const releases = project.docs && Array.isArray(project.docs.releases) ? project.docs.releases : [];
+        const hit = releases.find((release) => release.version === row.tag || release.version === row.displayTag);
+        if (!hit || !hit.files) return null;
+        const count = RELEASE_FILES.filter((doc) => hit.files[doc.key]).length;
+        return count ? { release: hit, count } : null;
+      };
       return h('div', null, [
         h('table', { key: 't', className: 'pi-table' }, [
           h('thead', { key: 'h' }, h('tr', null, [
@@ -351,20 +358,32 @@ window.__ModuleLoader__.load({
             h('th', { key: 'n' }, 'npm'),
             h('th', { key: 'm' }, '市场'),
             h('th', { key: 'd', className: 'pi-num' }, '累计取件'),
+            h('th', { key: 'doc' }, '文档'),
             h('th', { key: 's' }, '判定'),
           ])),
-          h('tbody', { key: 'b' }, visible.map((row) => h('tr', { key: row.tag, className: row.isLatest ? 'pi-latest' : '' }, [
+          h('tbody', { key: 'b' }, visible.map((row) => {
+            const docsHere = releaseDocs(row);
+            return h('tr', { key: row.tag, className: row.isLatest ? 'pi-latest' : '' }, [
             h('td', { key: 'v', className: 'pi-tag' }, row.displayTag),
             h('td', { key: 'g' }, row.channels.github ? '✓' : '–'),
             h('td', { key: 'e' }, row.channels.gitee ? '✓' : '–'),
             h('td', { key: 'n' }, row.channels.npm ? '✓' : '–'),
             h('td', { key: 'm' }, row.channels.market ? '钉' : '–'),
             h('td', { key: 'd', className: 'pi-num' }, Number.isFinite(row.downloads) ? fmt(row.downloads) : EMPTY),
+            h('td', { key: 'doc' }, docsHere
+              ? h('button', {
+                  type: 'button',
+                  className: 'pi-chip pi-chip-btn',
+                  title: '查看 ' + docsHere.release.version + ' 的文档',
+                  onClick: () => typeof onOpenDoc === 'function' && onOpenDoc(project, docsHere.release),
+                }, '文档 ' + docsHere.count)
+              : EMPTY),
             h('td', { key: 's' }, h('span', { className: 'pi-verdict ' + toneClass(row.tone) }, [
               h(ToneDot, { key: 'dot', tone: row.tone }),
               h('span', { key: 'label' }, row.label || (row.isLatest ? '' : '历史')),
             ])),
-          ]))),
+          ]);
+          })),
         ]),
         h('div', { key: 'note', className: 'pi-tiny', style: { marginTop: 6 } },
           '“取件” = HTTP 下载次数（GitHub Release 资产 / Gitee 附件），不是用户数：镜像、爬虫、重装都会计数。'),
@@ -392,25 +411,6 @@ window.__ModuleLoader__.load({
               ...(gate.missing || []).map((item, index) => h('div', { key: 'm' + index, className: 'pi-gate-item' }, '· ' + item)),
             ])))
           : h('div', { key: 'ok', className: 'pi-tiny' }, '闸门全过，没有欠账。'),
-        docs && docs.releases && docs.releases.length
-          ? h('div', { key: 'releases' }, [
-              h('div', { key: 'l', className: 'pi-tiny', style: { marginTop: 8 } }, '各版本文档'),
-              h('div', { key: 'r', className: 'pi-docs' }, docs.releases.slice(0, 6).map((release) => (
-                typeof onOpenDoc === 'function'
-                  ? h('button', {
-                      key: release.version,
-                      type: 'button',
-                      title: '查看 ' + release.version + ' 的文档',
-                      className: 'pi-chip pi-chip-btn' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
-                      onClick: () => onOpenDoc(project, release),
-                    }, release.version)
-                  : h('span', {
-                      key: release.version,
-                      className: 'pi-chip' + (release.version === docs.currentRelease?.version ? ' pi-chip-stage' : ''),
-                    }, release.version)
-              ))),
-            ])
-          : null,
       ]);
     }
 
@@ -490,7 +490,7 @@ window.__ModuleLoader__.load({
                   (project.channels && Array.isArray(project.channels.rows) ? project.channels.rows.length : 0) + ' 个版本'),
                 h('div', { key: 's', className: 'pi-tiny' }, '四渠道（GitHub / Gitee / npm / 市场）是否指向同一版；矩阵只认最近一次快照。'),
               ]),
-              h(ChannelTable, { key: 'table', project }),
+              h(ChannelTable, { key: 'table', project, onOpenDoc }),
               historyErrors.length
                 ? h('div', { key: 'errs', className: 'pi-tiny', style: { marginTop: 6, color: 'var(--pi-amber)' } }, '最近一次采集有失败项：' + historyErrors.join('；'))
                 : null,

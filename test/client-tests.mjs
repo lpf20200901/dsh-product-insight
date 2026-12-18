@@ -247,7 +247,8 @@ ok(source.includes("const DOC_URL = '/dsh-product-insight/doc';"), '客户端要
 ok(source.includes('onOpenDoc'), '版本文档 chip 要能触发打开文档');
 ok(source.includes('pi-chip-btn'), '版本文档 chip 要可点击');
 ok(source.includes('pi-doc-modal'), '文档弹层应有自己的样式类');
-ok(source.includes('releases/'), '版本文档路径要拼成 releases/<版本>/<文件>');
+  ok(source.includes('releases/'), '版本文档路径要拼成 releases/<版本>/<文件>');
+  ok(source.includes('releaseDocs') && source.includes("'文档 '"), '版本表里要有文档列（点开该版本的文档）');
 ok(source.includes("'关闭'"), '弹层要有「关闭」按钮');
 ok(source.includes('requestDoc'), '要有文档请求函数');
 
