@@ -364,7 +364,8 @@ export function versionFromTitle(title) {
 }
 
 async function discoverMarketPrs({ name, marketRepo, options }) {
-  const query = encodeURIComponent(`repo:${marketRepo} ${name} in:title`);
+  // GitHub search API（2026-12 起）要求必须带 is:issue 或 is:pull-request，否则 422。
+  const query = encodeURIComponent(`repo:${marketRepo} ${name} in:title is:pull-request`);
   const data = await githubJson(`/search/issues?q=${query}&per_page=50`, options);
   const items = Array.isArray(data?.items) ? data.items : [];
   return items

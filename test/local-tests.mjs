@@ -353,6 +353,7 @@ eq('标题没版本：null', versionFromTitle('feat(plugins): add dsh-product-fl
   eq('标签是插件市场', data.prs[0].label, '插件市场');
   eq('搜索无警告', data.warnings, []);
   check('搜索打到 /search/issues', fetchImpl.calls.some((call) => call.url.includes('/search/issues')));
+  check('搜索带 is:pull-request（GitHub 现在不带它会 422）', fetchImpl.calls.some((call) => decodeURIComponent(call.url).includes('is:pull-request')));
   eq('搜索 + Release 两个请求', fetchImpl.calls.length, 2);
 }
 
