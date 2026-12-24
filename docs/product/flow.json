@@ -113,6 +113,11 @@
       "version": "v1.0.1",
       "stage": "release",
       "note": "补丁：市场 PR 搜索补 is:pull-request（GitHub 搜索 API 不带会 422），重采 4 项目后市场 PR 列恢复；679 断言全绿"
+    },
+    {
+      "version": "v1.0.1",
+      "stage": "retro",
+      "note": "05-复盘 已写（结论：继续）。渠道：GitHub 2026-12-24T02:21:29Z / npm 02:24:13Z / Gitee 10:23:13+08；市场条目分支已推、PR 待开"
     }
   ],
   "updatedAt": "2026-12-24"
