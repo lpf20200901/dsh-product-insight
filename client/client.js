@@ -40,10 +40,10 @@ window.__ModuleLoader__.load({
 
     // 「插件信息」卡（学 dsh-context）：在面板里就能看到插件名/版本、点到 GitHub 仓库。
     // version 必须与 package.json 一致 —— client-tests 有断言钉住，发版改版本时一起改。
-    const PLUGIN_INFO = {
-      name: 'dsh-product-insight',
-      version: '1.0.0',
-      github: 'lpf20200901/dsh-product-insight',
+const PLUGIN_INFO = {
+  name: 'dsh-product-insight',
+  version: '1.0.1',
+  github: 'lpf20200901/dsh-product-insight',
       slogan: '一眼看清「我的产品在四个渠道发了哪一版」· 欢迎 Star ⭐',
     };
 

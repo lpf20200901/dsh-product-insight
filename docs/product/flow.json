@@ -1,7 +1,7 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v1.0.0",
+  "current": "v1.0.1",
   "stage": "release",
   "stages": [
     "propose",
@@ -108,7 +108,12 @@
       "version": "v1.0.0",
       "stage": "retro",
       "note": "05-复盘 已写（结论：继续）。数字取自 2026-12-21 09:00 快照；04-发布记录 / 05-复盘 为发版后补写（tag 不含）"
+    },
+    {
+      "version": "v1.0.1",
+      "stage": "release",
+      "note": "补丁：市场 PR 搜索补 is:pull-request（GitHub 搜索 API 不带会 422），重采 4 项目后市场 PR 列恢复；679 断言全绿"
     }
   ],
-  "updatedAt": "2026-12-21"
+  "updatedAt": "2026-12-24"
 }
