@@ -178,13 +178,15 @@ check('接入抛错带可读原因', String(broken.payload?.error || '').include
 
 // registerRoutes：三条路由，顺序固定 state → refresh → onboard
 const seen = [];
-const fakeWebServer = { register(route) { seen.push(route.path); return () => {}; } };
+const seenAuth = [];
+const fakeWebServer = { register(route) { seen.push(route.path); seenAuth.push(route.auth); return () => {}; } };
 registerRoutes(fakeWebServer, {
   state: async () => ({ ok: true }),
   refresh: async () => ({ ok: true }),
   onboard: async () => ({ ok: true }),
 });
 eq('注册三条路由（含接入）', seen, [STATE_PATH, REFRESH_PATH, ONBOARD_PATH]);
+eq('三条路由都声明了宿主路由准入 auth: required', seenAuth, ['required', 'required', 'required']);
 
 if (failures.length) {
   console.error(`\n${failures.length} 条失败 / ${passed + failures.length} 条断言`);

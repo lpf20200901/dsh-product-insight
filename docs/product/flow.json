@@ -1,7 +1,7 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-product-insight",
-  "current": "v1.0.1",
+  "current": "v1.1.0",
   "stage": "release",
   "stages": [
     "propose",
@@ -118,7 +118,12 @@
       "version": "v1.0.1",
       "stage": "retro",
       "note": "05-复盘 已写（结论：继续）。渠道：GitHub 2026-12-24T02:21:29Z / npm 02:24:13Z / Gitee 10:23:13+08；市场条目分支已推、PR 待开"
+    },
+    {
+      "version": "v1.1.0",
+      "stage": "release",
+      "note": "路由准入：state / refresh / onboard / doc 四条路由加 auth:'required'，engines.dsh 与 peer 下限抬到 >=0.2.3（只设下限、不设上界）；722 断言全绿"
     }
   ],
-  "updatedAt": "2026-12-24"
+  "updatedAt": "2026-12-28"
 }

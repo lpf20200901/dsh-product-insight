@@ -255,6 +255,8 @@ async function readJsonBody(req, res, limitBytes = 64 * 1024) {
 function guarded(handler) {
   return {
     kind: 'exact',
+    // DSH >= 0.2.3 的路由准入：宿主要求会话凭据并做来源检查，不再只靠 handler 自查。
+    auth: 'required',
     path: handler.path,
     async handler(req, res) {
       try {

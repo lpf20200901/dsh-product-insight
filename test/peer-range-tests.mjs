@@ -46,9 +46,10 @@ const peerRange = pkg.peerDependencies?.['@deepseek-ai/dsh'];
 const enginesRange = pkg.engines?.dsh;
 check('peer 声明了 @deepseek-ai/dsh', typeof peerRange === 'string' && peerRange.length > 0);
 check('engines.dsh 存在', typeof enginesRange === 'string' && enginesRange.length > 0);
-check('开放下界：从 0.1.7-rc.1 起', String(peerRange).includes('>=0.1.7-rc.1'), String(peerRange));
+check('开放下界：从 0.2.3 起（该版起 DSH 路由默认要准入）', String(peerRange).includes('>=0.2.3'), String(peerRange));
+check('只抬下限、不带预发布子句', peerRange === '>=0.2.3', String(peerRange));
 check('开放上界：不写上界', !String(peerRange).includes('<'), String(peerRange));
-check('engines 覆盖 0.1.5 起的全屏页能力', String(enginesRange).includes('>=0.1.5-rc.1'), String(enginesRange));
+check('engines.dsh 与 peer 一致（>=0.2.3）', enginesRange === '>=0.2.3', String(enginesRange));
 check('engines 也没有上界', !String(enginesRange).includes('<'), String(enginesRange));
 check('三个 peer 都标 optional', ['@deepseek-ai/dsh', '@deepseek-ai/cordis', '@deepseek-ai/schemastery']
   .every((name) => pkg.peerDependenciesMeta?.[name]?.optional === true));
@@ -118,16 +119,16 @@ if (!semver) {
     console.log('\nSKIP 语义检查：没找到 semver（设 DSH_REQUIRE_SEMVER=1 可让 SKIP 变红）');
   }
 } else {
-  const okHosts = ['0.1.7-rc.1', '0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2', '0.2.3-alpha.2', '0.3.0-rc.1', '0.4.0'];
-  const badHosts = ['0.1.4', '0.1.6-alpha.1'];
+  const okHosts = ['0.2.3', '0.2.4', '0.3.0-rc.1', '0.3.0-rc.4', '0.4.0-rc.1', '0.4.0'];
+  const badHosts = ['0.1.7-rc.2', '0.2.0-rc.2', '0.2.2-rc.5', '0.2.3-alpha.2'];
   for (const host of okHosts) {
     check(`peer 覆盖 ${host}`, semver.satisfies(host, peerRange, { includePrerelease: true }), `${peerRange} !~ ${host}`);
   }
   for (const host of badHosts) {
     check(`peer 不误收 ${host}`, !semver.satisfies(host, peerRange, { includePrerelease: true }), `${peerRange} 误收 ${host}`);
   }
-  check('engines 覆盖 0.1.7-rc.2', semver.satisfies('0.1.7-rc.2', enginesRange, { includePrerelease: true }), enginesRange);
-  check('engines 覆盖 0.2.0-rc.2', semver.satisfies('0.2.0-rc.2', enginesRange, { includePrerelease: true }), enginesRange);
+  check('engines 覆盖 0.2.3', semver.satisfies('0.2.3', enginesRange, { includePrerelease: true }), enginesRange);
+  check('engines 排除 0.2.2-rc.5', !semver.satisfies('0.2.2-rc.5', enginesRange, { includePrerelease: true }), enginesRange);
   check('engines 覆盖 0.3.0-rc.1（上界敞开）', semver.satisfies('0.3.0-rc.1', enginesRange, { includePrerelease: true }), enginesRange);
 }
 
