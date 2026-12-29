@@ -19,6 +19,7 @@ import { collectProjects, runExclusive, isCollecting } from './collect/index.mjs
 import { findGit, runCommand } from './collect/local.mjs';
 import { readHistory, lastSnapshot } from './read-snapshot.mjs';
 import { hasRemote, resolveGithubToken } from './collect/providers.mjs';
+import { workspacePathsOf } from './workspaces.mjs';
 
 export const name = 'product-insight';
 
@@ -78,20 +79,11 @@ export function apply(ctx, config = {}) {
     } catch (error) {
       ctx.logger?.debug?.('product-insight: 取 workspaceRegistry 抛错 %o', error);
     }
-    if (registry && typeof registry.list === 'function') {
-      try {
-        const list = registry.list();
-        if (Array.isArray(list)) {
-          return list
-            .map((item) => (typeof item === 'string' ? item : item?.path ?? item?.root ?? ''))
-            .filter(Boolean)
-            .map(expandUser);
-        }
-      } catch (error) {
-        ctx.logger?.debug?.('product-insight: workspaceRegistry.list() 抛错 %o', error);
-      }
-    }
-    return [];
+    // DSH 0.4.0 起 Workspace 不再带 path/root；workspacePathsOf 会走
+    // workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)，旧形状继续兜底。
+    return workspacePathsOf(registry, (error) => {
+      ctx.logger?.debug?.('product-insight: workspaceRegistry 目录解析抛错 %o', error);
+    }).map(expandUser);
   };
 
   const projectsNow = () => discoverProjects({ workspaces: workspaces(), metricsDir, flowFile });

@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
     // version 必须与 package.json 一致 —— client-tests 有断言钉住，发版改版本时一起改。
 const PLUGIN_INFO = {
   name: 'dsh-product-insight',
-  version: '1.1.0',
+  version: '1.1.1',
   github: 'lpf20200901/dsh-product-insight',
       slogan: '一眼看清「我的产品在四个渠道发了哪一版」· 欢迎 Star ⭐',
     };

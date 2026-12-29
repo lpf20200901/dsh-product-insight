@@ -50,3 +50,9 @@
 - **为什么**：DSH 0.2.3 起 Web Server 对 HTTP 路由有统一的准入（`webserver/authorize`：来源检查 + 会话凭据）。之前路由只写 `{kind,path,handler}`、靠 handler 里的 loopback / Origin 自查。
 - **否决**：保留旧线 + handler 里调 `connection.admit()`（要为 0.1.5–0.2.2 的差异写兼容层）；什么都不写（依赖宿主默认值）。
 - **长期约定（用户 2026-12-28 明确）**：以后开发 DSH 版本，都要加 DSH 路由准入（`auth: 'required'`）。
+
+## 2026-12-29 · DSH 0.4.0 的 Workspace 没有 path 了：目录从环境记录解析
+
+- **事实**：`@deepseek-ai/dsh-workspace` 0.4.0-rc.1 的 `Workspace` 只记 `defaultEnvironmentId`，不再有 `path` / `root`；目录要走 `workspaceRegistry.environments.mainDirectory(id)`。
+- **症状**：升级到 0.4.0-rc.1 后产品洞察「还没有可看的项目」「可接入的项目（0）」——不是数据丢了，是发现工作区拿到 0 个目录。
+- **定**：新增 `workspacePathsOf()`：新 API 优先，取不到 / 抛错退回 `item.path ?? item.root ?? ''`；版本线不抬（仍 `>=0.2.3`）。

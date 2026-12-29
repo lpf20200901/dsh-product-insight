@@ -25,7 +25,9 @@
 - **DSH >= 0.2.3**（只设下限、不设上界）：`engines.dsh` 与 `@deepseek-ai/dsh` peer 都写 `>=0.2.3`；
   0.2.3 起宿主对 HTTP 路由做准入（来源检查 + 会话凭据），本插件的 state / refresh / onboard / doc 四条路由都声明 `auth: 'required'`
 - 0.1.5–0.2.2 不再是承诺线（那些版本的宿主没有 `auth` 路由准入）
-- 0.3.x / 0.4.x / 1.0 未逐个真机验证：开放上界只是"不挡路"，内核真抬版本时要重新核行为
+- **DSH 0.4.0-rc.1 已适配**：`Workspace` 不再带 `path` / `root`，工作区目录改从
+  `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 解析（旧形状继续兜底）
+- 0.3.0-rc.4 与 0.4.0-rc.1 真机验证过；其它 0.3.x / 0.4.x / 1.0 未逐个真机验证：开放上界只是"不挡路"，内核真抬版本时要重新核行为
 
 ## 它解决什么
 
